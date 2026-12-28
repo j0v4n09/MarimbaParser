@@ -8,8 +8,8 @@ waveform domain (so ringing bars genuinely overlap, like in a recording),
 then the mix gets gain, noise, a little reverb and an EQ tilt.
 
 Labels are *onset windows*: class k is active for frames inside
-[onset, onset + LABEL_WIN] of every strike of pitch k.  That is exactly
-what predict.notes_at_onsets asks the model at inference time.
+[onset, onset + LABEL_WIN] of every strike of pitch k.  The window stays
+short so a sixteenth-note attack is not still labeled as the previous bar.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from samples import MIDI_HI, MIDI_LO, SR, Sample
 
 HOP = 512
 N_CLASSES = MIDI_HI - MIDI_LO + 1
-LABEL_WIN = 0.15        # seconds after the attack a note counts as "struck"
+LABEL_WIN = 0.07        # seconds after the attack a note counts as "struck"
 
 
 @dataclass

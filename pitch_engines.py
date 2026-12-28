@@ -2,7 +2,8 @@
 Pitch readout for the transcription pipeline.
 
 Each marimba attack is named by the bar whose energy rose on that stroke.
-The CNN-GRU model fills an attack only when that rise is too weak to name.
+The CNN-GRU model fills an attack only when that rise is too weak to name
+and the same bar also rose in the spectrum.
 """
 
 from __future__ import annotations
@@ -642,15 +643,15 @@ def predict_custom(
     model,
     audio: np.ndarray,
     sr: int = SR,
-    threshold: float = 0.93,
+    threshold: float = 0.70,
 ) -> list[dict]:
     """
     Onset-first pitch readout.
 
-    The trained model often locks onto a bar that is still ringing. The note
-    written for each attack is the pitch whose energy rose at that stroke,
-    including the marimba partial two octaves up. The model fills an attack
-    only when that rise is too weak to name a pitch.
+    The note written for each attack is the pitch whose energy rose at that
+    stroke, including the marimba partial two octaves up. The model fills an
+    attack only when that rise is too weak to name a pitch, and only when
+    the same bar also rose in the spectrum.
     """
     from predict import predict_probs, notes_at_onsets
     from instrument import detect_mallet_onsets
@@ -661,7 +662,7 @@ def predict_custom(
     named = [e['start'] for e in pitch_events]
 
     if model is not None:
-        probs = predict_probs(wav_path, model, n_frames=15)
+        probs = predict_probs(wav_path, model, n_frames=15, align="center")
         for event in notes_at_onsets(probs, perc_onsets, threshold=threshold):
             if any(abs(event['start'] - t) < 0.04 for t in named):
                 continue
@@ -669,6 +670,9 @@ def predict_custom(
             # attack reader already rejected as unpitched.
             _score, rise = attack_score(spectrum, event['start'], sr)
             if rise < 0.08 or _score.max() < 0.08:
+                continue
+            k = int(event['midi']) - 41
+            if k < 0 or k >= len(_score) or _score[k] < 0.45 * float(_score.max()):
                 continue
             pitch_events.append(event)
             named.append(event['start'])
@@ -806,7 +810,7 @@ def detect_pitch_events(
     model=None,
     audio: np.ndarray | None = None,
     sr: int = SR,
-    threshold: float = 0.93,
+    threshold: float = 0.70,
 ) -> list[dict]:
     """Read pitch events for the marimba model."""
     engine = (engine or "custom").lower().strip()

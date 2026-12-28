@@ -38,13 +38,25 @@ n_frames is the number of frames in each window
 The windows are created by padding the CQT representation and then sliding a window of size n_frames
 over the padded CQT representation. The windows are returned as a 4D numpy array of shape (n_windows, n_bins, n_frames, 1)
 """
-def make_windows(C, n_frames=15): 
+def make_windows(C, n_frames=15, align="center", lookback=3):
+    """Stack CQT frames into model windows.
+
+    center: the labeled frame sits in the middle, so the window sees the
+    previous attack and the next one.
+    attack: a few frames of pre-roll, then the rest of the window after the
+    labeled frame, so an onset window is mostly the note that just started.
+    """
     print("make_windows started")
-    pad = n_frames //2 
-    C_padded = np.pad(C, ((0, 0), (pad, pad)), mode='edge') 
-    windows = [] 
-    for t in range(C.shape[1]): 
-        w = C_padded[:, t:t+n_frames] 
+    if align == "attack":
+        left = lookback
+        right = n_frames - lookback
+    else:
+        left = n_frames // 2
+        right = n_frames - left
+    C_padded = np.pad(C, ((0, 0), (left, right)), mode="edge")
+    windows = []
+    for t in range(C.shape[1]):
+        w = C_padded[:, t:t + n_frames]
         windows.append(w[..., np.newaxis])
 
     return np.array(windows)

@@ -55,7 +55,7 @@ def main(path: str, specs: list[str]) -> None:
         th = float(th or 0.9)
         model = tf.keras.models.load_model(name)
         with contextlib.redirect_stdout(io.StringIO()):
-            probs = predict_probs(path, model)
+            probs = predict_probs(path, model, align="center")
         by_on: dict[float, list[int]] = collections.defaultdict(list)
         for e in notes_at_onsets(probs, onsets, threshold=th):
             by_on[e["start"]].append(e["midi"])

@@ -841,9 +841,9 @@
    ]
   },
   "val": {
-   "windows": 23845,
-   "notes": 2039,
-   "positive_frame_frac": 0.8591738309918222,
+   "windows": 19984,
+   "notes": 2179,
+   "positive_frame_frac": 0.653873098478783,
    "recordings": [
     "iowa/Marimba.cord.ff.Ab3.stereo",
     "iowa/Marimba.cord.ff.Bb2.stereo",
@@ -901,12 +901,13 @@
     "raw/Gs2_03",
     "raw/Gs4_04",
     "raw/Gs6_05"
-   ]
+   ],
+   "label_win": 0.07
   },
   "test": {
-   "windows": 24588,
-   "notes": 2221,
-   "positive_frame_frac": 0.8782332845290386,
+   "windows": 20206,
+   "notes": 2170,
+   "positive_frame_frac": 0.6589626843511828,
    "recordings": [
     "iowa/Marimba.cord.ff.B3.stereo",
     "iowa/Marimba.cord.ff.Bb4.stereo",
@@ -964,7 +965,9 @@
     "raw/F2_01",
     "raw/Fs2_01",
     "raw/Fs5_02"
-   ]
+   ],
+   "label_win": 0.07
   }
- }
+ },
+ "label_win": 0.07
 }

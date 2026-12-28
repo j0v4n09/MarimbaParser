@@ -63,7 +63,7 @@ export default function App() {
   const [file, setFile] = useState<File | null>(null)
   const [mode, setMode] = useState<Mode>("marimba")
   const [tempo, setTempo] = useState("")
-  const [threshold, setThreshold] = useState("0.93")
+  const [threshold, setThreshold] = useState("0.70")
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState("")

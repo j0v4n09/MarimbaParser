@@ -4,7 +4,7 @@ MarimbaParser turns a marimba or drumline recording into a quantized hit list an
 
 ![Score written from the included sample recording](docs/score.jpg)
 
-Upload a take, choose marimba, drumline, or both, and the app writes MusicXML, MIDI, and an engraved page. Marimba attacks are picked from the onset envelope, then each stroke is named by the bar whose energy rose, including the partial two octaves up. The CNN-GRU model fills an attack only when that rise is too weak to name. Rhythm is fitted to a beat grid that can include tuplets. Unpitched hits are labeled snare, bass, or quads.
+Upload a take, choose marimba, drumline, or both, and the app writes MusicXML, MIDI, and an engraved page. Marimba attacks are picked from the onset envelope, then each stroke is named by the bar whose energy rose, including the partial two octaves up. The CNN-GRU model fills an attack only when that rise is too weak to name and the same bar rose in the spectrum. Rhythm is fitted to a beat grid that can include tuplets. Unpitched hits are labeled snare, bass, or quads.
 
 ## Three attempts at the same recording
 
@@ -35,7 +35,7 @@ npm install
 npm run build
 ```
 
-The default pitch weights are `best_model_v2.keras`. Override with `MARIMBA_MODEL`.
+The default pitch weights are `best_model_v4.keras`. Override with `MARIMBA_MODEL`.
 
 ## Fast runs
 

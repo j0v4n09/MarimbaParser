@@ -10,8 +10,8 @@ from utils import SR
 
 def run(
     wav_path,
-    model_path='best_model_v2.keras',
-    threshold=0.93,
+    model_path='best_model_v4.keras',
+    threshold=0.70,
     n_frames=15,
     tempo=None,
     instrument_mode='auto',

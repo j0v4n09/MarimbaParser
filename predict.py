@@ -12,10 +12,11 @@ def load_inference(file_path):
     x, sr = librosa.load(file_path, sr=48000)   
     return x, sr
 
-def predict_probs(wav_path, model, n_frames=15):
+def predict_probs(wav_path, model, n_frames=15, align="center"):
     """Smoothed per-frame note probabilities (n_frames_total × 56).
 
     Frame t corresponds to time t * HOP_LENGTH / SR seconds.
+    The current pitch weights were trained on centered windows.
     """
     print(f"Loading Audio {wav_path}")
     audio, sr = load_inference(wav_path)
@@ -23,11 +24,11 @@ def predict_probs(wav_path, model, n_frames=15):
     C = cqt(audio, sr)
     C_db = amp_to_db(C)
     C_norm = normalize(C_db)
-    windows = make_windows(C_norm, n_frames)
+    windows = make_windows(C_norm, n_frames, align=align)
 
     print(f"Running inference on {len(windows)} frames...")
     probs = model.predict(windows, verbose=0)
-    return smooth_predictions(probs, window=3)
+    return smooth_predictions(probs, window=1)
 
 
 def sequence_from_probs(probs, threshold):
@@ -49,26 +50,61 @@ def predict_notes(wav_path, model, threshold = 0.95, n_frames = 15):
     return sequence_from_probs(probs, threshold)
 
 
-def notes_at_onsets(probs, onsets, threshold=0.9, look=(0.01, 0.12)):
+def notes_at_onsets(probs, onsets, threshold=0.5, look=(0.01, 0.08),
+                    rise_min=0.10, pre_frames=6):
     """
     Onset-conditioned pitch readout.
 
-    Timing comes from detected attacks (spectral-flux onsets); the model is
-    only asked WHICH notes ring in a short window after each attack. Avoids
-    the threshold-crossing latency, flicker, and missed-restrike artifacts of
-    building events from the probability stream alone.
+    Timing comes from detected attacks. The struck note is the class whose
+    probability rose at that attack, not a bar that is still ringing from
+    the previous stroke. A second pitch is kept when it rose with the first,
+    which is the double-stop case.
     """
     frame_dt = HOP_LENGTH / SR
     events = []
+    last_kept = []
     for t in onsets:
         t = float(t)
         a = int(round((t + look[0]) / frame_dt))
         b = int(round((t + look[1]) / frame_dt))
         a = max(0, min(a, len(probs) - 1))
         b = max(a + 1, min(b, len(probs)))
+        pre_a = max(0, a - pre_frames)
         peak = probs[a:b].max(axis=0)
-        for k in np.where(peak >= threshold)[0]:
-            # sustain: follow the activation until it decays
+        pre = probs[pre_a:max(pre_a + 1, a)].mean(axis=0)
+        rise = peak - pre
+        cand = np.where((peak >= threshold) & (rise >= rise_min))[0]
+        if len(cand) == 0:
+            # A repeated bar can stay loud, so the rise is small. Keep the
+            # previous pitch only when this attack still has it near the top.
+            k_peak = int(np.argmax(peak))
+            if (
+                last_kept
+                and k_peak in last_kept
+                and peak[k_peak] >= threshold
+                and rise[k_peak] >= 0.02
+            ):
+                cand = np.array([k_peak])
+            else:
+                k_rise = int(np.argmax(rise))
+                if rise[k_rise] >= rise_min and peak[k_rise] >= max(0.30, 0.6 * threshold):
+                    cand = np.array([k_rise])
+        if len(cand) == 0:
+            last_kept = []
+            continue
+        order = cand[np.argsort(rise[cand])[::-1]]
+        kept = [int(order[0])]
+        for k in order[1:]:
+            k = int(k)
+            if rise[k] < 0.62 * rise[kept[0]] or peak[k] < threshold:
+                continue
+            if any(abs(k - other) in (1, 24) for other in kept):
+                continue
+            kept.append(k)
+            if len(kept) >= 3:
+                break
+        last_kept = kept
+        for k in kept:
             j = b
             while j < len(probs) and probs[j, k] >= 0.5 * threshold:
                 j += 1

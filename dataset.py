@@ -34,7 +34,7 @@ def passage_to_windows(audio: np.ndarray, notes: list[Note]):
     with contextlib.redirect_stdout(io.StringIO()):
         C = cqt(audio, SR, hop_length=HOP)
         C_norm = normalize(amp_to_db(C))
-        X = make_windows(C_norm, N_FRAMES)
+        X = make_windows(C_norm, N_FRAMES, align="center")
     Y = frame_labels(notes, X.shape[0])
     return X.astype(np.float16), Y
 

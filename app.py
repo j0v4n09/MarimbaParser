@@ -33,7 +33,7 @@ _model = None
 
 # which pitch model the "custom" engine uses; override with e.g.
 #   MARIMBA_MODEL=best_model_v3.keras .venv/bin/uvicorn app:app
-DEFAULT_MODEL = os.environ.get("MARIMBA_MODEL", "best_model_v2.keras")
+DEFAULT_MODEL = os.environ.get("MARIMBA_MODEL", "best_model_v4.keras")
 
 
 def get_model(model_path: str = None):
@@ -96,7 +96,7 @@ async def analyze(
     file: UploadFile = File(...),
     mode: str = Form("auto"),
     tempo: str = Form(""),
-    threshold: str = Form("0.93"),
+    threshold: str = Form("0.70"),
     pitch_engine: str = Form("custom"),
 ):
     if mode not in ("auto", "marimba", "drumline"):

@@ -1,5 +1,5 @@
 """
-Train the pitch model (v3) on synthetic passages and evaluate it the way
+Train the pitch model on synthetic passages and evaluate it the way
 the app actually uses it.
 
     .venv/bin/python train.py --online 300 [--epochs 30] [--batch 64]
@@ -9,9 +9,9 @@ data/processed/bank.pkl from dataset.py); without it the fixed X_train.npy
 is used, which overfits within 2 epochs.
 
 Outputs
-    best_model_v3.keras     best val-loss checkpoint (what the app loads)
+    best_model_v4.keras     best val-loss checkpoint
     training_history.png    loss / F1 curves
-    eval_v3.json            frame-level + note-level metrics on the test split
+    eval_v4.json            frame-level + note-level metrics on the test split
 """
 
 from __future__ import annotations
@@ -133,7 +133,7 @@ def note_level_eval(model, thresholds, tol: float = 0.05):
         with open(w.with_suffix(".json")) as fh:
             gt = json.load(fh)["onsets"]
         with contextlib.redirect_stdout(io.StringIO()):
-            probs = predict_probs(str(w), model)
+            probs = predict_probs(str(w), model, align="center")
         y, sr = librosa.load(str(w), sr=48000)
         flux = detect_percussion_onsets(y, sr)
         cache.append((gt, probs, flux))
@@ -223,13 +223,13 @@ def train(epochs: int, batch: int, out_name: str, lr: float,
     P = np.concatenate([model.predict(X_test[i:i + 2048].astype(np.float32), verbose=0)
                         for i in range(0, len(X_test), 2048)])
     frame = {}
-    for th in (0.5, 0.7, 0.8, 0.9, 0.93):
+    for th in (0.35, 0.5, 0.7, 0.85, 0.93):
         p, r, f = frame_prf(Y_test, P, th)
         frame[f"{th:.2f}"] = {"precision": p, "recall": r, "f1": f}
         print(f"  th={th:.2f}  P={p:.3f}  R={r:.3f}  F1={f:.3f}")
 
     print("\nNote-level test metrics (real inference path)")
-    note = note_level_eval(model, thresholds=(0.5, 0.7, 0.8, 0.9, 0.93))
+    note = note_level_eval(model, thresholds=(0.35, 0.5, 0.7, 0.85, 0.93))
     for th, res in note.items():
         o, f = res["oracle"], res["flux"]
         print(f"  th={th}  oracle P={o['precision']:.3f} R={o['recall']:.3f} F1={o['f1']:.3f}"
@@ -268,7 +268,7 @@ if __name__ == "__main__":
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--lr", type=float, default=1e-3)
-    ap.add_argument("--out", default="best_model_v3.keras")
+    ap.add_argument("--out", default="best_model_v4.keras")
     ap.add_argument("--online", type=int, default=0,
                     help="render this many fresh passages per epoch instead of "
                          "using the fixed X_train.npy (recommended: 300)")
