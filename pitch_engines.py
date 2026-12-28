@@ -28,6 +28,9 @@ def _band(C: np.ndarray, t: float, start: float, end: float, sr: int = SR, hop: 
     i1 = min(C.shape[1], int((t + end) / frame) + 1)
     if i1 <= i0:
         i1 = min(C.shape[1], i0 + 1)
+    if i0 >= C.shape[1]:
+        # an attack at the very end of the take has no frames after it
+        return np.zeros(C.shape[0], dtype=C.dtype)
     return C[:, i0:i1].max(axis=1)
 
 
