@@ -30,13 +30,13 @@ HOP = 512
 
 
 def cqt_reference(y: np.ndarray, sr: int, onsets: np.ndarray) -> dict[float, int]:
-    with contextlib.redirect_stdout(io.StringIO()):
-        C = np.abs(cqt(y, sr))
-    fdt = HOP / sr
+    """Pitch that rose at the attack, not the loudest bar still ringing."""
+    from pitch_engines import attack_score, _cqt_magnitude
+    C = _cqt_magnitude(y, sr)
     ref = {}
     for t in onsets:
-        a, b = int((t + 0.01) / fdt), int((t + 0.06) / fdt) + 1
-        ref[float(t)] = int(np.argmax(C[:, a:b].mean(axis=1))) + 41
+        score, _rise = attack_score(C, float(t), sr)
+        ref[float(t)] = int(np.argmax(score)) + 41
     return ref
 
 

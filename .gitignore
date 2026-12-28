@@ -21,3 +21,6 @@ final_model.keras
 *.png
 .env
 .env.*
+web/node_modules/
+web/dist/
+.taste-skill/

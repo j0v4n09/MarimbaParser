@@ -26,7 +26,7 @@ def run(
       'marimba'  — pitch only, force marimba labels
       'drumline' — percussion onsets only (snare / bass / quads)
 
-    pitch_engine: 'custom' (trained CNN) or 'basic_pitch' (Spotify)
+    pitch_engine: 'custom' (trained CNN)
     """
     pitch_events = None
     audio, sr = librosa.load(wav_path, sr=SR)
@@ -60,7 +60,6 @@ def run(
 if __name__ == '__main__':
     # usage:
     #   python main.py [audio] [--drumline|--marimba] [--tempo BPM]
-    #                   [--basic-pitch|--custom]
     wav = 'audio/test_note2.m4a'
     mode = 'auto'
     tempo = None
@@ -73,8 +72,6 @@ if __name__ == '__main__':
         mode = 'drumline'
     if '--marimba' in args:
         mode = 'marimba'
-    if '--basic-pitch' in args:
-        pitch_engine = 'basic_pitch'
     if '--custom' in args:
         pitch_engine = 'custom'
     if '--tempo' in args:

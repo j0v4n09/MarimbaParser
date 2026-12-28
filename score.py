@@ -27,8 +27,9 @@ _PERC_DISPLAY = {
 # fallback durations if music21 cannot express an exotic tuplet slot
 _SIMPLE_QLS = [
     Fraction(4), Fraction(3), Fraction(2), Fraction(3, 2), Fraction(1),
-    Fraction(3, 4), Fraction(1, 2), Fraction(1, 3), Fraction(1, 4),
-    Fraction(1, 6), Fraction(1, 8), Fraction(1, 12),
+    Fraction(3, 4), Fraction(1, 2), Fraction(1, 3), Fraction(2, 5),
+    Fraction(1, 4), Fraction(1, 5), Fraction(1, 6), Fraction(1, 8),
+    Fraction(1, 12), Fraction(2, 9),
 ]
 
 
@@ -94,19 +95,55 @@ def _marimba_part(events, tempo):
     return part
 
 
-def _drumline_part(events):
-    part = m21.stream.Part()
-    part.partName = 'Drumline'
-    part.insert(0, m21.clef.PercussionClef())
+_DRUM_PARTS = (
+    ('snare', 'Snare Drum', ('C', 5)),
+    ('quads', 'Tenor Drums', ('A', 4)),
+    ('bass', 'Bass Drums', ('E', 4)),
+)
 
-    for offset, group in _group_simultaneous(events):
+
+def _drumline_part(events, instrument=None, part_name='Drumline', display=None):
+    part = m21.stream.Part()
+    part.partName = part_name
+    part.insert(0, m21.clef.PercussionClef())
+    voice_events = [
+        ev for ev in events
+        if instrument is None or (ev.get('instrument') or 'snare') == instrument
+    ]
+
+    grouped = _group_simultaneous(voice_events)
+    for idx, (offset, group) in enumerate(grouped):
+        # Write the gap to the next stroke on this staff. A click or a check
+        # pattern hit then reads as a quarter, while a run of sixteenths stays
+        # a sixteenth.
+        if idx + 1 < len(grouped):
+            gap = grouped[idx + 1][0] - offset
+        else:
+            gap = min(_slot_ql(ev) for ev in group)
+        slot = min(_slot_ql(ev) for ev in group)
+        # Drum notes are attacks. A close next hit sets the value. A longer
+        # gap writes a quarter on the beat, or the grid slot off the beat,
+        # so a click does not tie into the next bar.
+        if gap <= 0:
+            dur = slot
+        elif gap <= Fraction(1):
+            dur = gap
+        elif offset % 1 == 0:
+            dur = Fraction(1)
+        else:
+            dur = slot
+        allowed = sorted(set(_SIMPLE_QLS) | {slot, dur})
+        printable = [a for a in allowed if a <= dur + Fraction(1, 96)]
+        dur = printable[-1] if printable else slot
         for ev in group:
             inst = ev.get('instrument') or 'snare'
-            step, octave = _PERC_DISPLAY.get(inst, ('C', 5))
+            step, octave = display or _PERC_DISPLAY.get(inst, ('C', 5))
             n = m21.note.Unpitched()
             n.displayStep = step
             n.displayOctave = octave
-            n.duration = _make_duration(_slot_ql(ev))
+            n.duration = _make_duration(dur)
+            if ev.get('articulation') == 'shot':
+                n.notehead = 'x'
             n.addLyric('')  # keep exporters happy with empty lyric slot
             part.insert(m21.duration.Duration(offset).quarterLength, n)
     return part
@@ -133,7 +170,17 @@ def build_score(quantized, tempo, title='Transcription'):
     if marimba_events:
         parts.append(_marimba_part(marimba_events, tempo))
     if perc_events:
-        parts.append(_drumline_part(perc_events))
+        wrote_voice = False
+        for instrument, part_name, display in _DRUM_PARTS:
+            voice_events = [
+                ev for ev in perc_events
+                if (ev.get('instrument') or 'snare') == instrument
+            ]
+            if voice_events:
+                parts.append(_drumline_part(voice_events, instrument, part_name, display))
+                wrote_voice = True
+        if not wrote_voice:
+            parts.append(_drumline_part(perc_events))
     if not parts:
         raise ValueError('No events to notate')
 
@@ -147,9 +194,52 @@ def build_score(quantized, tempo, title='Transcription'):
 
 def _notate(score):
     try:
-        return score.makeNotation(inPlace=False)
+        notated = score.makeNotation(inPlace=False)
     except Exception:
-        return score
+        notated = score
+    _repair_tuplet_brackets(notated)
+    return notated
+
+
+def _tuplet_key(n):
+    if not getattr(n.duration, 'tuplets', None):
+        return None
+    t = n.duration.tuplets[0]
+    return (t.numberNotesActual, t.numberNotesNormal)
+
+
+def _repair_tuplet_brackets(score):
+    """
+    Put one bracket on each run of the same tuplet.
+
+    An incomplete triplet can make the writer close the next quintuplet on
+    its first note. Marking the start and stop of each run keeps a 5:2
+    readable as five notes.
+    """
+    for part in score.parts:
+        for measure in part.getElementsByClass(m21.stream.Measure):
+            notes = list(measure.notes)
+            i = 0
+            while i < len(notes):
+                key = _tuplet_key(notes[i])
+                if key is None:
+                    i += 1
+                    continue
+                j = i + 1
+                while j < len(notes) and _tuplet_key(notes[j]) == key:
+                    j += 1
+                run = notes[i:j]
+                if len(run) >= 2:
+                    for k, n in enumerate(run):
+                        t = n.duration.tuplets[0]
+                        t.bracket = True
+                        if k == 0:
+                            t.type = 'start'
+                        elif k == len(run) - 1:
+                            t.type = 'stop'
+                        else:
+                            t.type = None
+                i = j
 
 
 def export_score(quantized, tempo, out_base, title='Transcription'):

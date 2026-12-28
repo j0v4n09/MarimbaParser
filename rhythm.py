@@ -20,9 +20,20 @@ import numpy as np
 from utils import SR
 from instrument import (
     classify_events,
+    detect_drum_onsets,
+    detect_mallet_onsets,
     detect_percussion_onsets,
+    drop_click_track,
+    drop_leftover_clicks,
+    drop_noise_onsets,
+    recover_gap_strokes,
+    drum_bands,
+    is_snare_shot,
+    strong_drum_evidence,
+    voices_at_drum_onset,
 )
 from quantize import (
+    estimate_grid,
     quantize_events_with_tuplets,
     print_quantized,
 )
@@ -132,7 +143,10 @@ def dedupe_and_cluster(events, chord_window=0.04, same_pitch_window=0.07):
         dup = next(
             (c for c in reversed(cleaned)
              if c.get('midi') == e.get('midi')
-             and e['start'] - c['start'] < same_pitch_window),
+             and c.get('instrument') == e.get('instrument')
+             and e['start'] - c['start'] < (
+                 0.030 if e.get('midi') is None else same_pitch_window
+             )),
             None,
         )
         if dup is not None:
@@ -180,7 +194,7 @@ def drop_subdivision_ghosts(events, perc_onsets, near=0.035):
         if dist <= near:
             kept.append(e)
             continue
-        if kept and t - float(kept[-1]['start']) < min_gap:
+        if kept and 0 < t - float(kept[-1]['start']) < min_gap:
             continue
         kept.append(e)
     return kept
@@ -219,6 +233,240 @@ def merge_onsets(pitch_events, perc_onsets, min_gap=0.03):
     return merged
 
 
+def snap_even_sixteenths(quantized, tempo, beat_times):
+    """
+    Put an even sixteenth take back on the sixteenth grid without dropping
+    notes that landed a little off the slot. Only a second hit within 30 ms
+    is treated as the same stroke.
+    """
+    if tempo is None or tempo <= 0 or beat_times is None or len(beat_times) == 0:
+        return quantized
+    step = 60.0 / float(tempo) / 4.0
+    phase = float(beat_times[0])
+    ordered = sorted(quantized, key=lambda e: (float(e['raw_start']), e.get('midi') or 0))
+    occupied = {}
+    snapped = []
+    for event in ordered:
+        item = dict(event)
+        raw = float(item['raw_start'])
+        slot = int(round((raw - phase) / step))
+        # A loose sixteenth can round onto the previous slot. Move it forward
+        # when that slot already holds a different stroke.
+        if slot in occupied and abs(raw - occupied[slot]) > 0.03:
+            for candidate in (slot + 1, slot - 1, slot + 2):
+                if candidate not in occupied or abs(raw - occupied[candidate]) <= 0.03:
+                    slot = candidate
+                    break
+        occupied.setdefault(slot, raw)
+        item['snapped'] = phase + slot * step
+        item['div_type'] = 'sixteenth'
+        item['n_divs'] = 4
+        item['span_beats'] = 1
+        item['is_tuplet'] = False
+        item['ratio'] = None
+        item['note_value'] = 'sixteenth'
+        beat_index = int(np.floor((item['snapped'] - phase) / (step * 4) + 1e-6))
+        item['beat'] = beat_index + 1
+        item['slot'] = int(round((item['snapped'] - (phase + beat_index * step * 4)) / step))
+        snapped.append(item)
+    snapped.sort(key=lambda e: (e['snapped'], e.get('raw_start', 0), e.get('midi') or 0))
+
+    kept = []
+    for item in snapped:
+        twin = next(
+            (
+                prev for prev in reversed(kept)
+                if prev.get('midi') == item.get('midi')
+                and abs(float(item['raw_start']) - float(prev['raw_start'])) <= 0.03
+            ),
+            None,
+        )
+        if twin is not None:
+            continue
+        kept.append(item)
+    return kept
+
+
+def snap_minority_to_sixteenths(quantized, tempo, beat_times):
+    """
+    When nearly every stroke already sits on a 16th grid, a couple of late
+    or doubled hits should not rewrite those beats as 32nds or sextuplets.
+    """
+    if tempo is None or tempo <= 0 or beat_times is None or len(beat_times) == 0:
+        return quantized
+    step = 60.0 / float(tempo) / 4.0
+    phase = float(beat_times[0])
+    buckets = {}
+    for event in quantized:
+        item = dict(event)
+        slot = int(round((float(item['raw_start']) - phase) / step))
+        buckets.setdefault(slot, []).append(item)
+
+    snapped = []
+    for slot, group in buckets.items():
+        grid = phase + slot * step
+        group.sort(key=lambda e: abs(float(e['raw_start']) - grid))
+        kept = []
+        for item in group:
+            same = next((k for k in kept if k.get('midi') == item.get('midi')), None)
+            if same is not None:
+                continue
+            # Two different pitches this close are one chord. A later pitch
+            # on the same 16th is the hit that missed the slot.
+            if kept and abs(float(item['raw_start']) - float(kept[0]['raw_start'])) > 0.03:
+                continue
+            item['snapped'] = grid
+            item['div_type'] = 'sixteenth'
+            item['n_divs'] = 4
+            item['span_beats'] = 1
+            item['is_tuplet'] = False
+            item['ratio'] = None
+            item['note_value'] = 'sixteenth'
+            beat_index = int(np.floor((grid - phase) / (step * 4) + 1e-6))
+            item['beat'] = beat_index + 1
+            item['slot'] = int(round((grid - (phase + beat_index * step * 4)) / step))
+            kept.append(item)
+        snapped.extend(kept)
+    snapped.sort(key=lambda e: (e['snapped'], e.get('midi') or 0))
+    return snapped
+
+
+def snap_drumline_grid(quantized, tempo):
+    """
+    Put a drumline take on a sixteenth grid anchored at the first stroke.
+
+    A beat stays on sixteenths unless one voice really has two attacks inside
+    that beat closer than a sixteenth. Mixed voices a few dozen milliseconds
+    apart should not rewrite the bar as 32nds.
+    """
+    if not quantized or tempo is None or tempo <= 0:
+        return quantized
+    beat_dur = 60.0 / float(tempo)
+    sixteenth = beat_dur / 4.0
+    thirtysecond = beat_dur / 8.0
+    phase = min(float(e['raw_start']) for e in quantized)
+
+    by_voice = {}
+    for event in quantized:
+        by_voice.setdefault(event.get('instrument') or 'snare', []).append(float(event['raw_start']))
+    thirty_beats = set()
+    for times in by_voice.values():
+        times = sorted(times)
+        for a, b in zip(times, times[1:]):
+            if 0.030 < b - a <= 0.72 * sixteenth:
+                thirty_beats.add(int(np.floor((a - phase) / beat_dur + 1e-6)))
+                thirty_beats.add(int(np.floor((b - phase) / beat_dur + 1e-6)))
+
+    # The sixteenth snap keeps mixed battery voices from turning a bar into
+    # 32nds. A beat the quantizer already heard as a tuplet stays on that
+    # tuplet grid, otherwise a quintuplet or triplet lands on a sixteenth.
+    tuplet_divs = {}
+    for event in quantized:
+        n_divs = int(event.get('n_divs') or 0)
+        if event.get('is_tuplet') and n_divs in (3, 5, 6, 7, 9, 12) and int(event.get('span_beats') or 1) == 1:
+            raw = float(event['raw_start'])
+            beat_index = int(np.floor((raw - phase) / beat_dur + 1e-6))
+            tuplet_divs[beat_index] = max(tuplet_divs.get(beat_index, 0), n_divs)
+
+    # A ratio such as 5:2 is five notes in two beats. Snapping that span to
+    # sixteenths turns it back into ordinary notes. 4:3 is the same spacing
+    # as dotted eighths, so that ratio stays on the straight grid.
+    straight_steps = (2.0, 1.5, 1.0, 0.75, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125)
+    ratio_groups = {}
+    for event in quantized:
+        span = int(event.get('span_beats') or 1)
+        n_divs = int(event.get('n_divs') or 0)
+        if not event.get('is_tuplet') or span <= 1 or n_divs <= 1:
+            continue
+        step_beats = span / float(n_divs)
+        if any(abs(step_beats - straight) <= 0.02 for straight in straight_steps):
+            continue
+        key = (int(event.get('beat') or 0), n_divs, span)
+        ratio_groups.setdefault(key, []).append(event)
+
+    ratio_snap = {}
+    for (_beat, n_divs, span), group in ratio_groups.items():
+        step = span * beat_dur / float(n_divs)
+        slot0 = [e for e in group if int(e.get('slot') or 0) == 0]
+        if slot0:
+            anchor_raw = float(slot0[0]['raw_start'])
+        else:
+            first = min(group, key=lambda e: float(e['raw_start']))
+            anchor_raw = float(first['raw_start']) - int(first.get('slot') or 0) * step
+        anchor_beat = int(round((anchor_raw - phase) / beat_dur))
+        anchor_time = phase + anchor_beat * beat_dur
+        for event in group:
+            slot = int(event.get('slot') or 0)
+            ratio_snap[id(event)] = {
+                'snapped': anchor_time + slot * step,
+                'beat': anchor_beat + 1,
+                'slot': slot,
+                'n_divs': n_divs,
+                'span_beats': span,
+                'div_type': event.get('div_type') or f'{n_divs}:{span}',
+            }
+
+    snapped = []
+    for event in quantized:
+        kept_ratio = ratio_snap.get(id(event))
+        if kept_ratio:
+            item = dict(event)
+            item['snapped'] = kept_ratio['snapped']
+            item['beat'] = kept_ratio['beat']
+            item['slot'] = kept_ratio['slot']
+            item['n_divs'] = kept_ratio['n_divs']
+            item['span_beats'] = kept_ratio['span_beats']
+            item['div_type'] = kept_ratio['div_type']
+            item['note_value'] = kept_ratio['div_type']
+            item['is_tuplet'] = True
+            item['ratio'] = kept_ratio['div_type']
+            snapped.append(item)
+            continue
+        item = dict(event)
+        raw = float(item['raw_start'])
+        beat_index = int(np.floor((raw - phase) / beat_dur + 1e-6))
+        use_32 = beat_index in thirty_beats
+        tuplet_n = None if use_32 else tuplet_divs.get(beat_index)
+        if tuplet_n:
+            step = beat_dur / float(tuplet_n)
+            n_divs = tuplet_n
+        else:
+            step = thirtysecond if use_32 else sixteenth
+            n_divs = 8 if use_32 else 4
+        slot_from_phase = int(round((raw - phase) / step))
+        snapped_time = phase + slot_from_phase * step
+        beat_index = int(np.floor((snapped_time - phase) / beat_dur + 1e-6))
+        slot = int(round((snapped_time - (phase + beat_index * beat_dur)) / step))
+        if slot >= n_divs:
+            beat_index += 1
+            slot = 0
+        item['snapped'] = snapped_time
+        item['beat'] = beat_index + 1
+        item['slot'] = slot
+        item['n_divs'] = n_divs
+        item['span_beats'] = 1
+        if tuplet_n and beat_index not in thirty_beats:
+            item['div_type'] = {
+                3: 'triplet 8th',
+                5: 'quintuplet',
+                6: 'triplet 16th',
+                7: 'septuplet',
+                9: '9-let',
+                12: 'triplet 16th',
+            }.get(n_divs, f'{n_divs}-let')
+            item['note_value'] = item['div_type']
+            item['is_tuplet'] = True
+            item['ratio'] = None
+        else:
+            item['div_type'] = '32nd' if use_32 else 'sixteenth'
+            item['note_value'] = '32nd' if use_32 else 'sixteenth'
+            item['is_tuplet'] = False
+            item['ratio'] = None
+        snapped.append(item)
+    snapped.sort(key=lambda e: (e['snapped'], e.get('raw_start', 0), e.get('instrument') or ''))
+    return snapped
+
+
 def analyze_rhythm(
     wav_path: str = None,
     pitch_events=None,
@@ -241,11 +489,45 @@ def analyze_rhythm(
             raise ValueError("Provide wav_path or audio")
         audio, sr = librosa.load(wav_path, sr=SR)
 
-    perc_onsets = (
-        detect_percussion_onsets(audio, sr)
-        if use_percussion_onsets
-        else np.array([])
-    )
+    if not use_percussion_onsets:
+        perc_onsets = np.array([])
+    elif instrument_mode == 'drumline':
+        perc_onsets = detect_drum_onsets(audio, sr)
+    else:
+        # Marimba strokes, including the soft ones the drum flux gate drops.
+        perc_onsets = detect_mallet_onsets(audio, sr)
+        if instrument_mode == 'auto':
+            drum_onsets = detect_drum_onsets(audio, sr)
+            if len(drum_onsets):
+                bands = drum_bands(audio, sr)
+                strong = sum(
+                    1 for t in drum_onsets
+                    if strong_drum_evidence(audio, sr, float(t), bands)
+                )
+                if strong / len(drum_onsets) >= 0.35:
+                    instrument_mode = 'drumline'
+                    perc_onsets = drum_onsets
+                    pitch_events = None
+    if instrument_mode == 'drumline' and len(perc_onsets):
+        click_tempo = tempo
+        if click_tempo is None:
+            click_tempo, _ = estimate_grid(
+                perc_onsets, duration=len(audio) / float(sr),
+            )
+        raw_drum_onsets = perc_onsets
+        perc_onsets = drop_click_track(audio, sr, perc_onsets, click_tempo)
+        perc_onsets = drop_noise_onsets(audio, sr, perc_onsets)
+        perc_onsets = drop_leftover_clicks(audio, sr, perc_onsets, raw_drum_onsets, click_tempo)
+        perc_onsets = recover_gap_strokes(audio, sr, perc_onsets, click_tempo)
+    if pitch_events:
+        pitch_times = []
+        for ev in pitch_events:
+            pitch_times.append(float(ev['start'] if isinstance(ev, dict) else ev[0]))
+        if pitch_times:
+            perc_onsets = np.unique(np.concatenate([
+                np.asarray(perc_onsets, dtype=float),
+                np.asarray(pitch_times, dtype=float),
+            ]))
 
     if instrument_mode == 'drumline' or not pitch_events:
         raw = [{'start': float(t), 'end': float(t), 'midi': None} for t in perc_onsets]
@@ -287,6 +569,31 @@ def analyze_rhythm(
             ev['confidence'] = max(ev.get('confidence', 0.5), 0.7)
         annotated.append(ev)
 
+    if instrument_mode in ('drumline', 'auto'):
+        bands = drum_bands(audio, sr)
+        drum_take = instrument_mode == 'drumline'
+        if instrument_mode == 'auto' and annotated:
+            strong = sum(
+                1 for ev in annotated
+                if strong_drum_evidence(audio, sr, float(ev['start']), bands)
+            )
+            # A marimba take can throw a few drum-like attacks. A battery
+            # recording lights this test on most strokes, even when the pitch
+            # model invents notes for the drum heads.
+            drum_take = strong / len(annotated) >= 0.35
+        if drum_take:
+            voiced = []
+            for ev in annotated:
+                for voice in voices_at_drum_onset(audio, sr, float(ev['start']), bands):
+                    item = dict(ev)
+                    item['instrument'] = voice
+                    item['midi'] = None
+                    item['confidence'] = max(float(ev.get('confidence') or 0.5), 0.7)
+                    if voice == 'snare' and is_snare_shot(audio, sr, float(ev['start'])):
+                        item['articulation'] = 'shot'
+                    voiced.append(item)
+            annotated = voiced
+
     # joint tempo + phase estimation, then tuplet-aware quantization;
     # the grid is fitted against sharp flux onsets when available — they
     # carry much cleaner timing than pitch-model event starts
@@ -294,6 +601,30 @@ def analyze_rhythm(
         annotated, audio, sr, tempo=tempo,
         grid_onsets=perc_onsets if len(perc_onsets) else None,
     )
+    sixteenth_share = 0.0
+    if quantized:
+        sixteenth_share = sum(e.get('div_type') == 'sixteenth' for e in quantized) / len(quantized)
+    even_sixteenths = False
+    if detected_tempo and perc_onsets is not None and len(perc_onsets) >= 8:
+        gaps = np.diff(np.sort(np.asarray(perc_onsets, dtype=float)))
+        step = 60.0 / float(detected_tempo) / 4.0
+        if len(gaps) and step > 0:
+            # Median alone is not enough: a mixed eighth-and-sixteenth take
+            # can still have a median near the sixteenth step. Require most
+            # gaps to sit on that step before rewriting the grid.
+            near = float(np.mean(np.abs(gaps - step) <= 0.18 * step))
+            short = float(np.mean(gaps < 0.70 * step))
+            even_sixteenths = near >= 0.80 and short < 0.08
+    if instrument_mode == 'drumline' and quantized:
+        quantized = snap_drumline_grid(quantized, detected_tempo)
+    elif (
+        instrument_mode != 'drumline'
+        and quantized
+        and sixteenth_share >= 0.88
+    ):
+        quantized = snap_minority_to_sixteenths(quantized, detected_tempo, beat_times)
+    elif instrument_mode != 'drumline' and quantized and even_sixteenths:
+        quantized = snap_even_sixteenths(quantized, detected_tempo, beat_times)
 
     # instrument summary
     counts = {}

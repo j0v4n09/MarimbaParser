@@ -2,7 +2,7 @@
 
 MarimbaParser turns a marimba or drumline recording into a quantized hit list and a printable score.
 
-Upload a take, choose marimba, drumline, or both, and the app writes MusicXML, MIDI, and an engraved page. Pitch comes from a CNN-GRU model trained on marimba CQT windows, read at each detected attack. Rhythm is fitted to a beat grid that can include tuplets. Unpitched hits are labeled snare, bass, or quads.
+Upload a take, choose marimba, drumline, or both, and the app writes MusicXML, MIDI, and an engraved page. Marimba attacks are picked from the onset envelope, then each stroke is named by the bar whose energy rose, including the partial two octaves up. The CNN-GRU model fills an attack only when that rise is too weak to name. Rhythm is fitted to a beat grid that can include tuplets. Unpitched hits are labeled snare, bass, or quads.
 
 ## Run
 
@@ -14,6 +14,14 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://127.0.0.1:8000
+
+The web UI is built from `web/` into `static/`. After changing the interface:
+
+```bash
+cd web
+npm install
+npm run build
+```
 
 The default pitch weights are `best_model_v2.keras`. Override with `MARIMBA_MODEL`.
 

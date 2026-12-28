@@ -761,6 +761,7 @@ def quantize_events_with_tuplets(events, audio, sr, tempo=None, grid_onsets=None
             'note':        midi_to_name(midi) if midi is not None else '—',
             'instrument':  instrument,
             'inst_conf':   conf,
+            'articulation': closest.get('articulation') if isinstance(closest, dict) else None,
             'beat':        q['beat'],
             'slot':        q['slot'],
             'n_divs':      q['n_divs'],
