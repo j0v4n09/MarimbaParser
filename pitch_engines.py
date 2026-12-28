@@ -676,7 +676,35 @@ def predict_custom(
     pitch_events.sort(key=lambda e: e['start'])
     cleaned = clean_pitch_events(pitch_events)
     restored = _restore_eighth_partners(pitch_events, cleaned, audio, sr, perc_onsets)
-    return _retarget_pitch_events(restored, audio, sr, perc_onsets)
+    events = _retarget_pitch_events(restored, audio, sr, perc_onsets)
+    return _reread_fast_run(events, audio, sr, perc_onsets)
+
+
+def _reread_fast_run(events, audio, sr, onsets):
+    """
+    On a fast single-note run, check the rules above against a reader that
+    learns this marimba's overtones from the take. When the two mostly agree
+    the rules stand. When they do not, the rules have locked onto partials.
+    """
+    from run_reader import read_run
+
+    onsets = np.asarray(onsets, dtype=float)
+    gaps = np.diff(onsets)
+    if len(gaps) < 24 or float(np.mean(gaps < 0.135)) < 0.88:
+        return events
+    pitched = [e for e in events if e.get('midi') is not None]
+    starts = np.array([e['start'] for e in pitched])
+    if len(starts) and np.mean([np.sum(np.abs(starts - t) < 0.03) >= 2 for t in onsets]) > 0.1:
+        return events   # double stops: not a single-note run
+
+    notes, fits = read_run(audio, sr, onsets)
+    same = [any(abs(e['start'] - t) < 0.03 and int(e['midi']) == n for e in pitched)
+            for t, n in zip(onsets, notes)]
+    if np.mean(same) >= 0.8:
+        return events
+    ends = np.append(onsets[1:], onsets[-1] + 0.12)
+    return [{'start': float(t), 'end': float(e), 'midi': n, 'peak': f}
+            for t, e, n, f in zip(onsets, ends, notes, fits)]
 
 
 def clean_pitch_events(events, chord_window=0.04):
