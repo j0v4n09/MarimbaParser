@@ -37,6 +37,12 @@ npm run build
 
 The default pitch weights are `best_model_v2.keras`. Override with `MARIMBA_MODEL`.
 
+## Fast runs
+
+Low bars through a phone mic can be louder two or three octaves up than at their own pitch, so fast runs were often read too high. `run_reader.py` starts from an average overtone shape, reads the run, re-measures the shape from what it just read, and repeats until it fits that marimba.
+
+Checked against the sheet music on one 148-note excerpt: 77 notes right before, 117 after. The settings were chosen on the first 60 notes; on the other 88 it went from 40 to 65. It only takes over on fast single-note runs where it disagrees with the older rules, and one excerpt is a small test.
+
 ## What it expects
 
 - A single player, close enough that attacks are clear
