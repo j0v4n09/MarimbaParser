@@ -287,6 +287,60 @@ def snap_even_sixteenths(quantized, tempo, beat_times):
     return kept
 
 
+def follow_even_run(quantized, tempo):
+    """
+    Count a steady sixteenth run stroke by stroke instead of against one fixed
+    grid. A player drifts by a few BPM, and on a fixed grid that drift turns
+    into rests that were never played.
+
+    Returns (quantized, tempo), unchanged unless the take is one steady run.
+    """
+    unchanged = (quantized, tempo)
+    if not quantized or not tempo or tempo <= 0:
+        return unchanged
+    times = []
+    for t in sorted(float(e['raw_start']) for e in quantized):
+        if not times or t - times[-1] > 0.03:
+            times.append(t)
+    if len(times) < 16:
+        return unchanged
+    gaps = np.diff(times)
+    typical = float(np.median(gaps))
+    if not 0.8 <= typical / (15.0 / float(tempo)) <= 1.25:
+        return unchanged   # the strokes are not sixteenths at this tempo
+    overall = float(np.mean(gaps[np.abs(gaps - typical) <= 0.35 * typical]))
+    steps, pace = [0], overall
+    for i, gap in enumerate(gaps):
+        near = gaps[max(0, i - 6):i + 7]
+        near = near[np.abs(near - typical) <= 0.35 * typical]
+        if len(near) >= 4:
+            pace = float(np.mean(near))   # onset times are coarse, a median jumps
+        # a long rest is measured against the whole take, where a small error
+        # in the local pace cannot add up to an extra sixteenth
+        unit = pace if gap < 2.5 * pace else overall
+        steps.append(steps[-1] + max(1, int(round(gap / unit))))
+    ones = np.diff(steps) == 1
+    if np.mean(ones) < 0.88 or np.mean(np.abs(gaps[ones] / typical - 1) <= 0.3) < 0.88:
+        return unchanged
+
+    # every slot is equally busy in a run, so the grid's phase is a guess;
+    # start the run on the beat
+    played = 15.0 * steps[-1] / (times[-1] - times[0])
+    step = 15.0 / played
+    out = []
+    for event in quantized:
+        item = dict(event)
+        k = steps[int(np.argmin(np.abs(np.asarray(times) - float(item['raw_start']))))]
+        item.update(
+            snapped=times[0] + k * step, beat=k // 4 + 1, slot=k % 4, n_divs=4,
+            span_beats=1, div_type='sixteenth', note_value='sixteenth',
+            ratio=None, is_tuplet=False,
+        )
+        out.append(item)
+    out.sort(key=lambda e: (e['snapped'], e.get('midi') or 0))
+    return out, played
+
+
 def snap_minority_to_sixteenths(quantized, tempo, beat_times):
     """
     When nearly every stroke already sits on a 16th grid, a couple of late
@@ -625,6 +679,10 @@ def analyze_rhythm(
         quantized = snap_minority_to_sixteenths(quantized, detected_tempo, beat_times)
     elif instrument_mode != 'drumline' and quantized and even_sixteenths:
         quantized = snap_even_sixteenths(quantized, detected_tempo, beat_times)
+    if instrument_mode != 'drumline' and quantized:
+        quantized, played_tempo = follow_even_run(quantized, detected_tempo)
+        if tempo is None:
+            detected_tempo = played_tempo
 
     # instrument summary
     counts = {}
