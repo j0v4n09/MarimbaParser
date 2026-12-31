@@ -164,7 +164,7 @@ def note_level_eval(model, thresholds, tol: float = 0.05):
 
 def train(epochs: int, batch: int, out_name: str, lr: float,
           online: int = 0, seconds: float = 8.0, seed: int = 42, init: str | None = None,
-          raw_boost: int = 1, eval_json: str = "eval_v3.json"):
+          raw_boost: int = 1, eval_json: str = "eval.json"):
     print("Loading dataset ...")
     X_val, Y_val = load_split("val")
     X_test, Y_test = load_split("test")
@@ -267,7 +267,7 @@ if __name__ == "__main__":
     ap.add_argument("--init", default=None, help="warm-start from a .keras file")
     ap.add_argument("--raw-boost", type=int, default=1,
                     help="draw your own recordings N× more often than external samples")
-    ap.add_argument("--eval-json", default="eval_v3.json")
+    ap.add_argument("--eval-json", default="eval.json")
     a = ap.parse_args()
     train(a.epochs, a.batch, a.out, a.lr, online=a.online, seconds=a.seconds,
           seed=a.seed, init=a.init, raw_boost=a.raw_boost, eval_json=a.eval_json)

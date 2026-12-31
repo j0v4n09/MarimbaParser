@@ -24,3 +24,4 @@ final_model.keras
 web/node_modules/
 web/dist/
 .taste-skill/
+eval*.json
