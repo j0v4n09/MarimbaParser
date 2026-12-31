@@ -1,13 +1,6 @@
 """
 Build the training set.
 
-    1. load every single-note recording into a sample bank   (samples.py)
-    2. split the bank by *recording*, per pitch, 70/15/15     (no leakage)
-    3. render synthetic passages from each split's own bank   (synth.py)
-    4. CQT → 15-frame windows, onset-window labels
-    5. save float16 arrays to data/processed/
-
-Run:
     .venv/bin/python dataset.py [--passages 300] [--seconds 8] [--seed 42]
 """
 
@@ -40,11 +33,13 @@ def passage_to_windows(audio: np.ndarray, notes: list[Note]):
 
 
 def subsample_negatives(X, Y, rng, keep: float):
-    """Keep every frame that has an active note (plus the 2 frames before an
-    attack, which are the hard negatives) and a fraction of the rest."""
+    """
+    Keep every frame that has an active note (plus the 2 frames before an attack, which are
+    the hard negatives) and a fraction of the rest.
+    """
     pos = Y.any(axis=1)
     near = np.zeros_like(pos)
-    on = np.where(pos & ~np.roll(pos, 1))[0]          # label rising edges
+    on = np.where(pos & ~np.roll(pos, 1))[0]  # label rising edges
     for i in on:
         near[max(0, i - 2):i] = True
     mask = pos | near | (rng.random(len(pos)) < keep)
@@ -102,7 +97,7 @@ def main():
     plan = {
         "train": (args.passages, 0),
         "val": (max(20, args.passages // 8), 0),
-        "test": (max(20, args.passages // 8), 20),   # keep 20 wavs for note-level eval
+        "test": (max(20, args.passages // 8), 20),  # keep 20 wavs for note-level eval
     }
     for name, (n, save_audio) in plan.items():
         print(f"\nRendering {name} ({n} passages × {args.seconds:.0f}s)")

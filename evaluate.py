@@ -1,11 +1,6 @@
 """
 Compare pitch models on a real recording without ground truth.
 
-For every spectral-flux onset we take the strongest CQT bin 10–60 ms after
-the attack as a model-free reference pitch, then report how often each
-model's note at that onset agrees with it (exactly, or up to an octave),
-plus the rhythm summary from the full app pipeline.
-
     .venv/bin/python evaluate.py audio/Broccoli.m4a best_model_v2.keras:0.93 best_model_v3.keras:0.9
 """
 

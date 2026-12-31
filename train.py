@@ -1,17 +1,8 @@
 """
-Train the pitch model on synthetic passages and evaluate it the way
-the app actually uses it.
+Train the pitch model on synthetic passages and evaluate it the way the app actually uses
+it.
 
     .venv/bin/python train.py --online 300 [--epochs 30] [--batch 64]
-
---online N renders N fresh passages from the train bank every epoch (needs
-data/processed/bank.pkl from dataset.py); without it the fixed X_train.npy
-is used, which overfits within 2 epochs.
-
-Outputs
-    best_model_v4.keras     best val-loss checkpoint
-    training_history.png    loss / F1 curves
-    eval_v4.json            frame-level + note-level metrics on the test split
 """
 
 from __future__ import annotations
@@ -31,7 +22,7 @@ from model import build_model
 PROC = Path(__file__).resolve().parent / "data" / "processed"
 
 
-# ---------------------------------------------------------------- data
+# data
 
 def load_split(name: str):
     X = np.load(PROC / f"X_{name}.npy", mmap_mode="r")
@@ -40,8 +31,10 @@ def load_split(name: str):
 
 
 def make_ds(X, Y, batch: int, shuffle: bool):
-    """tf.data pipeline that upcasts float16 → float32 per batch, so the
-    whole set never needs to live in RAM as float32."""
+    """
+    tf.data pipeline that upcasts float16 -> float32 per batch, so the whole set never needs
+    to live in RAM as float32.
+    """
     idx = np.arange(len(X))
 
     def gen():
@@ -57,12 +50,10 @@ def make_ds(X, Y, batch: int, shuffle: bool):
 
 def make_online_ds(batch: int, passages_per_epoch: int, seconds: float, seed: int,
                    keep_neg: float = 0.35, raw_boost: int = 1):
-    """Infinite stream of windows from passages rendered on the fly from the
-    *train* bank — fresh music every epoch, so the model cannot memorise a
-    fixed set of passages.  Returns (dataset, steps_per_epoch).
-
-    raw_boost: how many times more often your own recordings (data/raw) are
-    drawn than external samples — matches the model to your instrument/mic."""
+    """
+    Infinite stream of windows from passages rendered on the fly from the *train* bank,
+    fresh music every epoch, so the model cannot memorise a fixed set of passages.
+    """
     from dataset import passage_to_windows, subsample_negatives
     from samples import build_bank, by_midi, split_bank
     from synth import render_passage
@@ -101,7 +92,7 @@ def make_online_ds(batch: int, passages_per_epoch: int, seconds: float, seed: in
     return ds, steps
 
 
-# ---------------------------------------------------------------- metrics
+# metrics
 
 def frame_prf(Y_true: np.ndarray, P: np.ndarray, th: float):
     pred = P >= th
@@ -115,10 +106,9 @@ def frame_prf(Y_true: np.ndarray, P: np.ndarray, th: float):
 
 
 def note_level_eval(model, thresholds, tol: float = 0.05):
-    """Run the real inference path (predict_probs → notes_at_onsets) on the
-    held-out test passages.  Two numbers per threshold:
-      oracle  — onsets given (pure pitch accuracy)
-      flux    — onsets from instrument.detect_percussion_onsets (full pipeline)
+    """
+    Run the real inference path (predict_probs -> notes_at_onsets) on the held-out test
+    passages.
     """
     from instrument import detect_percussion_onsets
     from predict import notes_at_onsets, predict_probs
@@ -170,7 +160,7 @@ def note_level_eval(model, thresholds, tol: float = 0.05):
     return out
 
 
-# ---------------------------------------------------------------- train
+# train
 
 def train(epochs: int, batch: int, out_name: str, lr: float,
           online: int = 0, seconds: float = 8.0, seed: int = 42, init: str | None = None,
@@ -218,7 +208,7 @@ def train(epochs: int, batch: int, out_name: str, lr: float,
         ],
     )
 
-    # ------------------------------------------------ evaluation
+    # evaluation
     print("\nFrame-level test metrics")
     P = np.concatenate([model.predict(X_test[i:i + 2048].astype(np.float32), verbose=0)
                         for i in range(0, len(X_test), 2048)])
@@ -243,7 +233,7 @@ def train(epochs: int, batch: int, out_name: str, lr: float,
                    "history": {k: [float(v) for v in vs] for k, vs in hist.history.items()}},
                   fh, indent=1)
 
-    # ------------------------------------------------ plot (optional)
+    # plot (optional)
     try:
         import matplotlib
         matplotlib.use("Agg")

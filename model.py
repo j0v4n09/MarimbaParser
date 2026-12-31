@@ -9,7 +9,7 @@ def build_model():
     inputs = keras.Input(shape=(N_BINS, N_FRAMES, 1))
     
 
-    #Harmonic Layer
+    # Harmonic Layer
 
     h = keras.layers.Conv2D(
         32, kernel_size=(12, 1),
@@ -77,37 +77,7 @@ def build_model():
     return model
 
 
-# if __name__ == '__main__':
-#     print("Building model...")
-#     model = build_model()
-#     print("Model built successfully")
     
-#     print("\nGenerating model summary...")
-#     model.summary()
     
-#     print("\nGenerating dummy data...")
-#     import numpy as np
-#     dummy_X = np.random.rand(32, N_BINS, N_FRAMES, 1).astype(np.float32)
-#     dummy_Y = np.random.randint(0, 2, (32, N_CLASSES)).astype(np.float32)
-#     print(f"dummy_X shape: {dummy_X.shape}")
-#     print(f"dummy_Y shape: {dummy_Y.shape}")
 
-#     print("\nCompiling model...")
-#     model.compile(
-#         optimizer=keras.optimizers.Adam(learning_rate=1e-3),
-#         loss='binary_crossentropy',
-#         metrics=['accuracy']
-#     )
-#     print("Model compiled")
 
-#     output = model(dummy_X, training=False)
-#     print(f"  Input shape:  {dummy_X.shape}")
-#     print(f"  Output shape: {output.shape}")   # should be (32, 56)
-
-#     print("\nRunning one training step...")
-#     print("  Computing forward pass + loss + gradients + weight update...")
-#     loss = model.train_on_batch(dummy_X, dummy_Y)
-#     print(f"  Loss: {loss[0]:.4f}")
-#     print(f"  Accuracy: {loss[1]:.4f}")
-
-#     print("\nDone — model is ready to train on real data")

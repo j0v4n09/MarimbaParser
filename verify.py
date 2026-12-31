@@ -38,9 +38,9 @@ for i, file in enumerate(test_files):
 
     print(f"\n--- {file.split('/')[-1]} ---")
     print(f"  MIDI:          {midi}")
-    print(f"  Expected bin:  {expected_bin}")        # should be 0 for F2
+    print(f"  Expected bin:  {expected_bin}")  # should be 0 for F2
     print(f"  Label hot at:  {np.where(labels[0])[0]}")  # should be [0]
-    print(f"  Windows shape: {windows.shape}")            # (T, 56, 9, 1)
+    print(f"  Windows shape: {windows.shape}")  # (T, 56, 9, 1)
     print(f"  Window count:  {len(windows)}")
 
 plt.tight_layout()

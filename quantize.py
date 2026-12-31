@@ -1,11 +1,4 @@
-"""
-Tempo detection + tuplet-aware quantization.
-
-Supports:
-  - Straight grids (8ths, 16ths, 32nds)
-  - Equal N-lets in one beat (triplets, 5-, 7-, 9-lets, …)
-  - Ratio tuplets spanning M beats (4:3, 5:3, 5:2, 7:4, …)
-"""
+"""Tempo detection + tuplet-aware quantization."""
 
 from __future__ import annotations
 
@@ -17,8 +10,8 @@ import librosa
 from utils import midi_to_name, SR, HOP_LENGTH
 
 
-# (n_slots, span_beats, label, is_tuplet)
-# n_slots equal divisions across `span_beats` quarter-note beats
+# (n_slots, span_beats, label, is_tuplet) n_slots equal divisions across `span_beats`
+# quarter-note beats
 GRID_CANDIDATES = [
     # single-beat straight
     (1,  1, 'quarter',       False),
@@ -32,7 +25,7 @@ GRID_CANDIDATES = [
     (7,  1, 'septuplet',     True),
     (9,  1, '9-let',         True),
     (12, 1, 'triplet 16th',  True),
-    # multi-beat ratio tuplets  n:m  → n notes in time of m beats
+    # multi-beat ratio tuplets n:m -> n notes in time of m beats
     (4,  3, '4:3',           True),
     (5,  3, '5:3',           True),
     (5,  2, '5:2',           True),
@@ -44,18 +37,18 @@ GRID_CANDIDATES = [
     (9,  4, '9:4',           True),
 ]
 
-# complexity prior — prefer simpler explanations when fit is similar
+# complexity prior, prefer simpler explanations when fit is similar
 COMPLEXITY_PENALTY = {
-    False: 1.00,   # straight
-    True:  1.25,   # any tuplet (stronger — don't steal straight 16ths)
+    False: 1.00,  # straight
+    True:  1.25,  # any tuplet (stronger, don't steal straight 16ths)
 }
 
 # beat subdivisions that count as "straight" rhythm (not ratio tuplets)
 STRAIGHT_DIVS_PER_BEAT = (1, 2, 3, 4, 6, 8)
 
 
-# subdivisions considered when scoring tempo/phase fit
-# (divisions per beat, complexity penalty in seconds)
+# subdivisions considered when scoring tempo/phase fit (divisions per beat, complexity
+# penalty in seconds)
 _FIT_SUBDIVISIONS = (
     (1, 0.0000),
     (2, 0.0004),
@@ -84,13 +77,7 @@ def _tempo_candidates(onsets):
 
 
 def _pen_scale(beat_dur):
-    """
-    Scale subdivision penalties by beat rate (reference: 120 BPM).
-
-    At fast tempos the composite grid gets dense in absolute time, so a
-    constant penalty lets exotic subdivisions overfit noise; make them
-    proportionally pricier as the beat shrinks.
-    """
+    """Scale subdivision penalties by beat rate (reference: 120 BPM)."""
     return 0.5 / beat_dur
 
 
@@ -117,20 +104,13 @@ def _median_ioi(onsets):
 
 
 def _score_tempo_phase(onsets, tempo, n_phases=48, med_ioi=None):
-    """
-    Best (score, phase) for one tempo.
-
-    Coarse phase scan (simple subdivisions ONLY — exotic tuplet grids fit
-    any phase and corrupt the scan), then refinement via median residual so
-    all tempos are compared at their optimal phase, then a final score
-    using the full subdivision set.
-    """
+    """Best (score, phase) for one tempo."""
     beat_dur = 60.0 / tempo
     onsets = np.asarray(onsets, dtype=float)
     phases = np.linspace(0.0, beat_dur, n_phases, endpoint=False)
 
-    # phase scan pens are deliberately steep: they make the scan prefer the
-    # phase where onsets sit on beats/8ths rather than any 16th-shifted copy
+    # phase scan pens are deliberately steep: they make the scan prefer the phase where
+    # onsets sit on beats/8ths rather than any 16th-shifted copy
     scan_pens = ((1, 0.000), (2, 0.002), (3, 0.004), (4, 0.006))
     f = ((onsets[None, :] - phases[:, None]) / beat_dur) % 1.0
     err = np.full(f.shape, np.inf)
@@ -147,11 +127,8 @@ def _score_tempo_phase(onsets, tempo, n_phases=48, med_ioi=None):
             break
         phase += shift
 
-    # Straight-16th passages fit a grid shifted by any 16th slot equally
-    # well, so the scan+refinement can anchor the downbeat one slot early.
-    # Only the full subdivision vocabulary (tuplets on true beats) breaks
-    # that tie: score slot-shifted copies of the refined phase and keep the
-    # best. Canonical order + strict `<` so ties resolve to the refined one.
+    # Straight-16th passages fit a grid shifted by any 16th slot equally well, so the
+    # scan+refinement can anchor the downbeat one slot early.
     def _full_score(ph):
         scale = _pen_scale(beat_dur)
         frac = ((onsets - ph) / beat_dur) % 1.0
@@ -165,19 +142,19 @@ def _score_tempo_phase(onsets, tempo, n_phases=48, med_ioi=None):
             best_frac[better] = (np.round(frac[better] * n) / n) % 1.0
             best_n[better] = n
 
-        # smooth prior toward typical tempos; resolves octave ambiguity
-        # (quarters at 120 vs halves at 240 fit onsets identically)
+        # smooth prior toward typical tempos; resolves octave ambiguity (quarters at 120 vs
+        # halves at 240 fit onsets identically)
         s = float(err.mean()) + abs(math.log2(tempo / 115.0)) * 0.002
 
-        # the dominant note spacing should relate to the beat by a power of
-        # two; penalizes 'dotted' readings (quarters as dotted-8ths at 1.5x)
+        # the dominant note spacing should relate to the beat by a power of two; penalizes
+        # 'dotted' readings (quarters as dotted-8ths at 1.5x)
         if med_ioi:
             r = math.log2(beat_dur / med_ioi)
             s += 0.002 * abs(r - round(r))
 
-        # rhythm-vocabulary penalty: real music is mostly straight
-        # subdivisions; a wrong tempo needs exotic (5/7/9) slots for a large
-        # fraction of onsets (e.g. 16ths read as quintuplets at 4/5 tempo)
+        # rhythm-vocabulary penalty: real music is mostly straight subdivisions; a wrong
+        # tempo needs exotic (5/7/9) slots for a large fraction of onsets (e.g. 16ths read
+        # as quintuplets at 4/5 tempo)
         exotic = float(np.isin(best_n, (5, 7, 9)).mean())
         s += 0.004 * exotic
 
@@ -197,9 +174,8 @@ def _score_tempo_phase(onsets, tempo, n_phases=48, med_ioi=None):
 
 def _refine_grid(onsets, tempo, phase, iterations=3):
     """
-    Robust least-squares refinement: assign each onset to its nearest
-    subdivision slot, trim outliers, then regress onset time on slot
-    position to update tempo + phase.
+    Robust least-squares refinement: assign each onset to its nearest subdivision slot, trim
+    outliers, then regress onset time on slot position to update tempo + phase.
     """
     onsets = np.asarray(onsets, dtype=float)
     for _ in range(iterations):
@@ -235,12 +211,9 @@ def _refine_grid(onsets, tempo, phase, iterations=3):
 
 def _align_phase_to_mode(onsets, tempo, phase):
     """
-    If onsets cluster at a consistent NON-zero position within the beat
-    (e.g. everything sits around slot 1/4), the grid is mis-anchored: shift
-    the phase so the cluster lands on the downbeat.
-
-    Uses a circular mean, which cancels out for genuine subdivision
-    patterns ({0, 1/2}, {0, 1/4, 1/2, 3/4}, triplets, …).
+    If onsets cluster at a consistent NON-zero position within the beat (e.g. everything
+    sits around slot 1/4), the grid is mis-anchored: shift the phase so the cluster lands on
+    the downbeat.
     """
     beat_dur = 60.0 / tempo
     frac = ((np.asarray(onsets, dtype=float) - phase) / beat_dur) % 1.0
@@ -255,11 +228,7 @@ def _align_phase_to_mode(onsets, tempo, phase):
 
 
 def estimate_grid(onsets, duration=None, tempo=None):
-    """
-    Joint tempo + phase estimation from onset times.
-
-    Returns (tempo, beat_times). If `tempo` is given, only phase is fitted.
-    """
+    """Joint tempo + phase estimation from onset times."""
     onsets = sorted(float(t) for t in onsets)
     if not onsets:
         t = tempo or 120.0
@@ -279,9 +248,9 @@ def estimate_grid(onsets, duration=None, tempo=None):
             (_score_tempo_phase(onsets, cand, med_ioi=med_ioi)[0], cand)
             for cand in _tempo_candidates(onsets)
         )
-        # refine the top candidates and compare AFTER refinement: the scan
-        # runs on a coarse tempo grid, and the true tempo may sit between
-        # candidates while a wrong reading of a nearby candidate wins raw
+        # refine the top candidates and compare AFTER refinement: the scan runs on a coarse
+        # tempo grid, and the true tempo may sit between candidates while a wrong reading of
+        # a nearby candidate wins raw
         best = (np.inf, 120.0, 0.0)
         seen = set()
         for _, cand in scored[:8]:
@@ -338,13 +307,7 @@ def _onset_of(e):
 
 
 def _onsets_in_span(onsets, grid_start, span_dur, edge=0.0):
-    """
-    Onsets in [grid_start - edge, grid_end - edge).
-
-    The edge tolerance rolls onsets that arrive a few ms early for the next
-    downbeat into the NEXT beat, instead of clamping them to the last slot
-    of the current grid (which wrecked coarse grids and favored 32nds).
-    """
+    """Onsets in [grid_start - edge, grid_end - edge)."""
     grid_end = grid_start + span_dur
     return [t for t in onsets if grid_start - edge - 1e-9 <= t < grid_end - edge - 1e-9]
 
@@ -411,12 +374,7 @@ def _isochrony_fit(in_span, span_dur, n_slots):
 
 def _score_grid(onsets, grid_start, span_dur, n_slots, is_tuplet, span_beats=1,
                 beat_dur=None, edge=0.0):
-    """
-    Lower is better. Returns (score, assignments) or None.
-
-    Multi-beat ratios are heavily penalized when the onsets already look like
-    ordinary beat subdivisions (straight 16ths, 8ths, …).
-    """
+    """Lower is better."""
     in_span = _onsets_in_span(onsets, grid_start, span_dur, edge=edge)
     if not in_span:
         return None
@@ -431,9 +389,9 @@ def _score_grid(onsets, grid_start, span_dur, n_slots, is_tuplet, span_beats=1,
     if not is_tuplet and n_slots == 8:
         score += 0.001
 
-    # redundant grid: if every occupied slot shares a common factor with
-    # n_slots, a coarser grid explains these onsets (e.g. 16ths labeled as
-    # 32nds on even slots, or sextuplet that is really a triplet)
+    # redundant grid: if every occupied slot shares a common factor with n_slots, a coarser
+    # grid explains these onsets (e.g. 16ths labeled as 32nds on even slots, or sextuplet
+    # that is really a triplet)
     common = n_slots
     for s in slots_hit:
         common = math.gcd(common, s)
@@ -442,13 +400,13 @@ def _score_grid(onsets, grid_start, span_dur, n_slots, is_tuplet, span_beats=1,
     if n_slots > 1 and common > 1:
         score += 0.004
 
-    # sparse occupancy of a dense grid → unlikely
+    # sparse occupancy of a dense grid -> unlikely
     fill = len(slots_hit) / n_slots
     if fill < 0.35 and len(in_span) < max(3, (n_slots + 1) // 2):
         score += 0.015
 
-    # graded density penalty: a mostly-empty fine grid should not beat a
-    # coarser grid on a couple ms of humanization noise
+    # graded density penalty: a mostly-empty fine grid should not beat a coarser grid on a
+    # couple ms of humanization noise
     score += 0.0004 * n_slots * (1.0 - fill)
 
     if beat_dur is None:
@@ -460,8 +418,8 @@ def _score_grid(onsets, grid_start, span_dur, n_slots, is_tuplet, span_beats=1,
             score += 0.05
 
         mean_ioi = _mean_ioi(in_span)
-        # CRITICAL: even 16ths/8ths look "isochronous" — do not promote them
-        # to 9:2 / 5:3 / etc just because IOIs are steady.
+        # even 16ths/8ths look "isochronous", do not promote them to 9:2 / 5:3 / etc just
+        # because IOIs are steady.
         if _matches_straight_subdivision(mean_ioi, beat_dur):
             score += 0.08  # decisive penalty vs near-zero straight-grid scores
         else:
@@ -472,7 +430,7 @@ def _score_grid(onsets, grid_start, span_dur, n_slots, is_tuplet, span_beats=1,
                 score += 0.02
 
     elif is_tuplet:
-        # single-beat N-let: require decent fill so 2 loose hits ≠ 9-let
+        # single-beat N-let: require decent fill so 2 loose hits != 9-let
         if fill < 0.45:
             score += 0.02
         mean_ioi = _mean_ioi(in_span)
@@ -486,18 +444,7 @@ def _score_grid(onsets, grid_start, span_dur, n_slots, is_tuplet, span_beats=1,
 
 
 def quantize_with_ratios(onsets, beat_times, tempo, vocab=None):
-    """
-    Left-to-right greedy search over GRID_CANDIDATES.
-
-    At each beat, try every (n:m) grid starting there; pick the lowest-cost
-    span, assign those onsets, advance by `span_beats`.
-
-    `vocab`: optional {div_label: share of onsets} from a previous pass.
-    Real music reuses a small rhythmic vocabulary, so grids the piece
-    already uses heavily get a small discount and rare exotic grids a small
-    surcharge — enough to flip ambiguous beats, not a genuinely played
-    tuplet.
-    """
+    """Left-to-right greedy search over GRID_CANDIDATES."""
     onsets = sorted(float(t) for t in onsets)
     beat_times = np.asarray(beat_times, dtype=float)
     beat_dur_nom = 60.0 / tempo
@@ -562,8 +509,8 @@ def quantize_with_ratios(onsets, beat_times, tempo, vocab=None):
             if not covers_local:
                 continue
 
-            # For multi-beat ratios: must beat the best single-beat explanation
-            # of the SAME onsets (prevents 16ths → 9:2).
+            # For multi-beat ratios: must beat the best single-beat explanation of the SAME
+            # onsets (prevents 16ths -> 9:2).
             if span_beats > 1:
                 baseline = _baseline_single_beat_cost(
                     remaining, beat_times, beat_idx, span_beats, beat_dur_nom,
@@ -604,10 +551,7 @@ def quantize_with_ratios(onsets, beat_times, tempo, vocab=None):
 
 def _baseline_single_beat_cost(onsets, beat_times, beat_idx, span_beats, beat_dur,
                                edge=0.0):
-    """
-    Best per-beat grid cost summed over `span_beats`, for the onsets in that
-    window. Used as a floor that multi-beat ratios must beat.
-    """
+    """Best per-beat grid cost summed over `span_beats`, for the onsets in that window."""
     n_beats = len(beat_times)
     total_score = 0.0
     any_hit = False
@@ -685,16 +629,7 @@ def beats_to_note_value(beats, is_tuplet, n_divs, span_beats=1, div_type=None):
 
 
 def quantize_events_with_tuplets(events, audio, sr, tempo=None, grid_onsets=None):
-    """
-    Full quantization pass.
-
-    `events` may be `(start, end, midi)` tuples or dicts with start/end/midi/
-    instrument fields.
-
-    `grid_onsets`: optional onset times to fit tempo/phase against instead of
-    the event onsets (e.g. sharp spectral-flux onsets, which carry cleaner
-    timing than pitch-model events).
-    """
+    """Full quantization pass."""
     onsets = [_onset_of(e) for e in events]
     duration = len(audio) / float(sr) if audio is not None and len(audio) else None
 
@@ -708,9 +643,9 @@ def quantize_events_with_tuplets(events, audio, sr, tempo=None, grid_onsets=None
         print("Warning: could not detect beat times")
         return None, tempo, beat_times
 
-    # two passes: measure the piece's rhythmic vocabulary, then requantize
-    # with a consistency prior so isolated ambiguous beats follow the
-    # subdivisions the rest of the piece uses
+    # two passes: measure the piece's rhythmic vocabulary, then requantize with a
+    # consistency prior so isolated ambiguous beats follow the subdivisions the rest of the
+    # piece uses
     first_pass = quantize_with_ratios(onsets, beat_times, tempo)
     vocab = {}
     if first_pass:
@@ -720,9 +655,8 @@ def quantize_events_with_tuplets(events, audio, sr, tempo=None, grid_onsets=None
     quantized_onsets = quantize_with_ratios(onsets, beat_times, tempo, vocab=vocab)
 
     result = []
-    # one-to-one mapping: chords produce several events with the SAME onset;
-    # each quantized hit must consume a distinct event or chord notes get
-    # duplicated / dropped
+    # one-to-one mapping: chords produce several events with the SAME onset; each quantized
+    # hit must consume a distinct event or chord notes get duplicated / dropped
     unclaimed = list(events)
     for q in quantized_onsets:
         if not unclaimed:

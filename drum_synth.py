@@ -1,15 +1,4 @@
-"""
-Physically-motivated drumline hits for training the onset classifier.
-
-No free labelled marching-snare / bass / tenor set is available (Iowa MIS
-has cymbals and hand percussion, not a battery).  These generators match
-the spectral signatures `extract_onset_features` actually sees:
-
-  bass  — sub-60 Hz membrane + a short beater click, almost no air
-  snare — noisy high-passed burst + a 180–250 Hz shell
-  quads — pitched mid drums (150–420 Hz) with a few harmonics
-  marimba — either a real sample or a decaying harmonic bar
-"""
+"""Physically-motivated drumline hits for training the onset classifier."""
 
 from __future__ import annotations
 
@@ -78,7 +67,7 @@ def synth_snare(rng: np.random.Generator, sr: int = SR) -> np.ndarray:
 
 
 def synth_quads(rng: np.random.Generator, sr: int = SR) -> np.ndarray:
-    # marching tenors: four drums roughly F3–G4
+    # marching tenors: four drums roughly F3-G4
     f0 = float(rng.choice([175, 196, 220, 247, 262, 294, 330, 349, 392]))
     f0 *= float(rng.uniform(0.97, 1.03))
     dur = float(rng.uniform(0.14, 0.32))

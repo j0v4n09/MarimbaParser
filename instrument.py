@@ -1,12 +1,4 @@
-"""
-DSP instrument classifier for marimba + drumline voices.
-
-Classifies short audio windows around onsets into:
-  marimba | snare | bass | quads | unknown
-
-Uses NumPy FFT features (no librosa STFT/HPSS) so per-onset calls stay fast.
-Heuristic rules for now — swap `classify_features` for a trained model later.
-"""
+"""DSP instrument classifier for marimba + drumline voices."""
 
 from __future__ import annotations
 
@@ -31,7 +23,7 @@ def feature_vector(f: dict) -> np.ndarray:
 
 
 def load_drum_model(path: Path = _DRUM_MODEL_PATH):
-    """Softmax weights trained by train_drums.py.  None if the file is missing."""
+    """Softmax weights trained by train_drums.py."""
     global _DRUM_MODEL
     if _DRUM_MODEL is not None:
         return _DRUM_MODEL if _DRUM_MODEL is not False else None
@@ -149,8 +141,7 @@ def _empty_features() -> dict:
 
 def classify_features(f: dict, pitched: bool = False,
                       allow_marimba: bool = True) -> tuple[str, float]:
-    """Map features → (instrument, confidence).  Prefers the trained
-    softmax when `drum_model.npz` is present; falls back to heuristics."""
+    """Map features -> (instrument, confidence)."""
     if pitched and allow_marimba:
         return "marimba", 0.9
     if not allow_marimba:
@@ -187,12 +178,12 @@ def classify_features(f: dict, pitched: bool = False,
     if f['zcr'] > 0.08:
         scores['snare'] += 0.8
 
-    # quads: pitched mid drums (spock→bari roughly 150–400 Hz fundamentals)
+    # quads: pitched mid drums (spock->bari roughly 150-400 Hz fundamentals)
     scores['quads'] += 2.5 * f['e_mid']
     scores['quads'] += 2.0 * f['e_low']
     scores['quads'] += 1.5 * f['harm_ratio']
     scores['quads'] -= 1.5 * min(f['flatness'], 0.5) * 4
-    scores['quads'] -= 2.5 * f['e_sub']   # not a bass drum
+    scores['quads'] -= 2.5 * f['e_sub']  # not a bass drum
     scores['quads'] -= 0.8 * f['e_air']
     if 150 <= f['centroid'] <= 3500:
         scores['quads'] += 1.8
@@ -240,10 +231,7 @@ def classify_events(
     sr: int = SR,
     allow_marimba: bool = True,
 ) -> list[dict]:
-    """
-    Annotate pitch events `(start, end, midi)` or onset-only times
-    with instrument labels.
-    """
+    """Annotate pitch events `(start, end, midi)` or onset-only times with instrument labels."""
     annotated = []
     for ev in events:
         if isinstance(ev, (int, float)):
@@ -256,8 +244,8 @@ def classify_events(
 
         pitched = midi is not None
         if pitched and allow_marimba:
-            # the pitch model found a clean note here; drums do not produce
-            # stable CQT pitch classifications, so this IS the marimba
+            # the pitch model found a clean note here; drums do not produce stable CQT pitch
+            # classifications, so this IS the marimba
             label, conf = 'marimba', 0.9
         else:
             label, conf, _ = classify_onset(
@@ -274,13 +262,7 @@ def classify_events(
 
 
 def detect_mallet_onsets(audio: np.ndarray, sr: int = SR) -> np.ndarray:
-    """
-    Attack times for marimba.
-
-    The drum flux detector misses soft mallet strokes, and those holes get
-    written as quarters and eighths. Librosa's onset peak picker tracks the
-    16th-note strokes on a ringing marimba take closely enough to name.
-    """
+    """Attack times for marimba."""
     import librosa
 
     if audio is None or len(audio) < 2048:
@@ -296,11 +278,7 @@ def detect_mallet_onsets(audio: np.ndarray, sr: int = SR) -> np.ndarray:
 
 
 def _merge_double_triggers(audio: np.ndarray, sr: int, onsets, gap: float = 0.050) -> np.ndarray:
-    """
-    One mallet stroke sometimes lights the onset picker twice, about 30-50 ms
-    apart. Keep the louder of those two hits. A real 32nd is wider than this
-    at ordinary tempos, and Broccoli and BlooScales have no gaps this short.
-    """
+    """One mallet stroke sometimes lights the onset picker twice, about 30-50 ms apart."""
     times = [float(t) for t in np.asarray(onsets, dtype=float)]
     if len(times) < 2:
         return np.asarray(times, dtype=float)
@@ -324,15 +302,7 @@ def _merge_double_triggers(audio: np.ndarray, sr: int, onsets, gap: float = 0.05
 
 
 def detect_drum_onsets(audio: np.ndarray, sr: int = SR) -> np.ndarray:
-    """
-    Attack times for a drumline take.
-
-    The flux gate misses soft snare strokes and then writes the holes as
-    longer notes. Librosa's onset picker follows those sixteenths, and a
-    40 ms merge keeps one hit when the picker fires twice on the same stroke.
-    Bass 32nds often sit under a louder tenor or snare, so a second pass on
-    the bass band adds those buried attacks.
-    """
+    """Attack times for a drumline take."""
     import librosa
 
     if audio is None or len(audio) < 2048:
@@ -361,13 +331,7 @@ def detect_drum_onsets(audio: np.ndarray, sr: int = SR) -> np.ndarray:
 
 
 def drop_click_track(audio: np.ndarray, sr: int, onsets, tempo: float) -> np.ndarray:
-    """
-    Remove a metronome that keeps pulsing through rests.
-
-    A click sits on the beat, stays quieter than the played strokes, and
-    repeats one of two short spectra. Played notes on the same beat are louder
-    or spectrally different, so they stay.
-    """
+    """Remove a metronome that keeps pulsing through rests."""
     times = np.asarray(onsets, dtype=float)
     if tempo is None or tempo <= 0 or len(times) < 16:
         return times
@@ -434,7 +398,7 @@ def _onset_peak(audio: np.ndarray, sr: int, t: float) -> float:
 
 
 def _late_ring(audio: np.ndarray, sr: int, t: float) -> float:
-    """Energy just after the attack. A metronome click dies; a drum shot rings."""
+    """Energy just after the attack."""
     y = np.asarray(audio, dtype=float)
     i0 = int((t + 0.020) * sr)
     i1 = min(len(y), int((t + 0.060) * sr))
@@ -444,12 +408,7 @@ def _late_ring(audio: np.ndarray, sr: int, t: float) -> float:
 
 
 def drop_leftover_clicks(audio: np.ndarray, sr: int, onsets, raw_onsets, tempo: float) -> np.ndarray:
-    """
-    Drop a leftover metronome click that sat just above the quiet cut.
-
-    These land on the click grid, match the click spectrum, and die immediately.
-    A real stroke on the same beat still rings, so it stays.
-    """
+    """Drop a leftover metronome click that sat just above the quiet cut."""
     times = np.asarray(onsets, dtype=float)
     raw = np.asarray(raw_onsets, dtype=float)
     if tempo is None or tempo <= 0 or len(times) < 8 or len(raw) < 16:
@@ -487,12 +446,7 @@ def drop_leftover_clicks(audio: np.ndarray, sr: int, onsets, raw_onsets, tempo: 
 
 
 def is_snare_shot(audio: np.ndarray, sr: int, onset: float) -> bool:
-    """
-    A rim or stick shot is a bright snare attack that still rings.
-
-    Normal strokes sit lower and carry less high-band energy. A metronome
-    click can be bright too, but it does not ring and its peak stays small.
-    """
+    """A rim or stick shot is a bright snare attack that still rings."""
     f = extract_onset_features(audio, sr, float(onset))
     peak = _onset_peak(audio, sr, float(onset))
     bright = (
@@ -503,13 +457,7 @@ def is_snare_shot(audio: np.ndarray, sr: int, onset: float) -> bool:
 
 
 def drop_noise_onsets(audio: np.ndarray, sr: int, onsets) -> np.ndarray:
-    """
-    Drop a low peak cluster that sits well below the played strokes.
-
-    A quiet phone recording can light the onset picker on bleed and leftover
-    clicks. Those peaks form their own group under the real hits. A louder
-    battery take has no such group, so its soft strokes stay.
-    """
+    """Drop a low peak cluster that sits well below the played strokes."""
     times = np.asarray(onsets, dtype=float)
     if len(times) < 16:
         return times
@@ -559,14 +507,7 @@ def _clickish_onset(audio: np.ndarray, sr: int, t: float) -> bool:
 
 
 def recover_gap_strokes(audio: np.ndarray, sr: int, onsets, tempo: float) -> np.ndarray:
-    """
-    Put back soft strokes that the noise filter dropped inside a tuplet gap.
-
-    A quiet inner note of a quintuplet can sit well below the loud strokes
-    around it. If a gap is the length of a 5:2, a one-beat 5, or a 9-let,
-    and the missing slots each have a real attack, those attacks are restored.
-    A metronome click on the beat stays out.
-    """
+    """Put back soft strokes that the noise filter dropped inside a tuplet gap."""
     times = np.asarray(onsets, dtype=float)
     if tempo is None or tempo <= 0 or len(times) < 2:
         return times
@@ -596,8 +537,7 @@ def recover_gap_strokes(audio: np.ndarray, sr: int, onsets, tempo: float) -> np.
             return None
         return float(t)
 
-    # n notes across `span` beats. A full gap ends on the next downbeat.
-    # A partial gap ends on the last note of the tuplet.
+    # n notes across `span` beats.
     figures = (
         (5, 2, 3, 0.028),
         (5, 1, 3, 0.022),
@@ -654,9 +594,9 @@ def drum_bands(audio: np.ndarray, sr: int = SR) -> dict:
         return {"low": y, "bass": y, "mid": y, "high": y}
     return {
         "low": sosfiltfilt(_butter_band(sr, 0.0, 180.0, "low"), y),
-        # Fast bass notes speak higher than a ringing fundamental, so the
-        # bass band reaches into the low tenor range and the voice rules
-        # keep a lone tenor from being named bass.
+        # Fast bass notes speak higher than a ringing fundamental, so the bass band reaches
+        # into the low tenor range and the voice rules keep a lone tenor from being named
+        # bass.
         "bass": sosfiltfilt(_butter_band(sr, 0.0, 300.0, "low"), y),
         "mid": sosfiltfilt(_butter_band(sr, 200.0, 900.0, "band"), y),
         "high": sosfiltfilt(_butter_band(sr, 1800.0, None, "high"), y),
@@ -715,13 +655,7 @@ def _zcr(segment: np.ndarray) -> float:
 
 
 def classify_drum_features(f: dict) -> str:
-    """
-    Name one battery voice from the attack spectrum.
-
-    Real marching hits are darker than the old synthetic snares: a snare
-    sits near 1 kHz with a noisy top, a bass drum sits under about 300 Hz,
-    and tenors fill the middle.
-    """
+    """Name one battery voice from the attack spectrum."""
     low = float(f["e_sub"] + f["e_low"])
     if f["centroid"] < 340 and f["zcr"] < 0.030 and low > 0.50:
         return "bass"
@@ -739,14 +673,7 @@ def voices_at_drum_onset(
     onset: float,
     bands: dict | None = None,
 ) -> list[str]:
-    """
-    Voices that struck together at one onset.
-
-    A mixed battery hit is often bass-heavy, so the full-band spectrum names
-    only the bass. Snare needs a real high-band attack, not just a noisy
-    leftover from the tenor or bass. Tenors need a mid body that is not only
-    bass spill.
-    """
+    """Voices that struck together at one onset."""
     y = np.asarray(audio, dtype=float)
     bands = bands or drum_bands(y, sr)
     onset = float(onset)
@@ -766,15 +693,13 @@ def voices_at_drum_onset(
     f = extract_onset_features(y, sr, onset)
     spectral = classify_drum_features(f)
 
-    # Absolute high-band loudness misses a quieter snare take. Spectrum and
-    # band share still separate a snare from a tenor or a bass drum.
+    # Absolute high-band loudness misses a quieter snare take.
     snare = (
         (high_rms >= 0.0145 and high_rise >= 1.05 and (high_zcr >= 0.142 or high_rms >= 0.040))
         or spectral == "snare"
         or (bass_share < 0.10 and f["centroid"] >= 820 and f["zcr"] >= 0.040)
         or (high_zcr >= 0.170 and high_share >= 0.18 and bass_share < 0.18 and high_rise >= 1.05)
-        # A rim or a dry snare can sit in the mid band with almost no drum
-        # body. Tenors that read this bright still carry more low energy.
+        # A rim or a dry snare can sit in the mid band with almost no drum body.
         or (
             f["zcr"] >= 0.055
             and f["centroid"] >= 820
@@ -790,8 +715,7 @@ def voices_at_drum_onset(
         bass = True
 
     if bass:
-        # Bass spill fills the mid band. A tenor unison is louder in the
-        # middle than that spill, even when a snare is also on the hit.
+        # Bass spill fills the mid band.
         tenor = mid_rms >= 0.058 and mid_rise >= 1.12 and mid_zcr >= 0.016
     else:
         tenor = mid_rms >= 0.028 and bass_rms < 0.046 and mid_rise >= 1.05
@@ -839,9 +763,7 @@ def detect_percussion_onsets(
     sr: int = SR,
     hop_length: int = HOP_LENGTH,
 ) -> np.ndarray:
-    """
-    Onset times for drums / attacks via NumPy spectral flux.
-    """
+    """Onset times for drums / attacks via NumPy spectral flux."""
     # spectral flux on successive magnitude spectra
     win = 1024
     hop = hop_length

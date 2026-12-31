@@ -18,16 +18,7 @@ def run(
     pitch_engine='custom',
     skip_pitch=False,
 ):
-    """
-    Full transcription pipeline: pitch (optional) → rhythm → instruments.
-
-    instrument_mode:
-      'auto'     — pitch model + percussion onsets, classify each hit
-      'marimba'  — pitch only, force marimba labels
-      'drumline' — percussion onsets only (snare / bass / quads)
-
-    pitch_engine: 'custom' (trained CNN)
-    """
+    """Full transcription pipeline: pitch (optional) -> rhythm -> instruments."""
     pitch_events = None
     audio, sr = librosa.load(wav_path, sr=SR)
 
@@ -58,8 +49,7 @@ def run(
 
 
 if __name__ == '__main__':
-    # usage:
-    #   python main.py [audio] [--drumline|--marimba] [--tempo BPM]
+    # usage: python main.py [audio] [--drumline|--marimba] [--tempo BPM]
     wav = 'audio/test_note2.m4a'
     mode = 'auto'
     tempo = None

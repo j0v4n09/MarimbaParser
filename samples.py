@@ -1,15 +1,6 @@
 """
-Sample bank: every single-note marimba recording we have, loaded once,
-trimmed to the attack, resampled to 48 kHz mono and peak-normalised.
-
-Sources
-    data/raw/<Note>_<take>.m4a           your own recordings ("Fs4_03" → F#4)
-    data/external/iowa/pernote/*.aif     Iowa MIS 2014, one note per file
-    data/external/iowa/scales/*.aif      Iowa MIS 2013, one chromatic octave
-                                         per file → split on onsets
-
-The bank is cached in data/processed/bank.pkl because decoding ~400 files
-takes a few minutes.  Delete the cache after adding recordings.
+Sample bank: every single-note marimba recording we have, loaded once, trimmed to the
+attack, resampled to 48 kHz mono and peak-normalised.
 """
 
 from __future__ import annotations
@@ -29,23 +20,23 @@ IOWA_DIR = ROOT / "data" / "external" / "iowa"
 CACHE = ROOT / "data" / "processed" / "bank.pkl"
 
 SR = 48000
-MIDI_LO, MIDI_HI = 41, 96          # F2 .. C7 (56 classes)
+MIDI_LO, MIDI_HI = 41, 96  # F2 .. C7 (56 classes)
 MAX_SAMPLE_SEC = 2.5
 
 
 @dataclass
 class Sample:
     midi: int
-    wave: np.ndarray          # float32 mono @ SR, starts at the attack
-    source: str               # "raw" | "iowa"
-    rec_id: str               # unique per physical recording (split unit)
+    wave: np.ndarray  # float32 mono @ SR, starts at the attack
+    source: str  # "raw" | "iowa"
+    rec_id: str  # unique per physical recording (split unit)
 
     @property
     def dur(self) -> float:
         return len(self.wave) / SR
 
 
-# ---------------------------------------------------------------- parsing
+# parsing
 
 _NOTE_RE = re.compile(r"^([A-Ga-g])([sb#]?)(-?\d)$")
 
@@ -63,12 +54,12 @@ def note_name_to_midi(name: str) -> int | None:
 
 
 def parse_raw_stem(stem: str) -> int | None:
-    """'Fs4_03' → 66"""
+    """'Fs4_03' -> 66"""
     return note_name_to_midi(stem.split("_")[0])
 
 
 def parse_iowa_pernote(stem: str) -> int | None:
-    """'Marimba.cord.ff.Db2.stereo' → 37"""
+    """'Marimba.cord.ff.Db2.stereo' -> 37"""
     parts = stem.split(".")
     for p in parts:
         m = note_name_to_midi(p)
@@ -78,7 +69,7 @@ def parse_iowa_pernote(stem: str) -> int | None:
 
 
 def parse_iowa_scale(stem: str) -> tuple[int, int] | None:
-    """'Marimba.yarn.mf.C2B2' → (36, 47); 'Marimba.yarn.mf.C7' → (96, 96)"""
+    """'Marimba.yarn.mf.C2B2' -> (36, 47); 'Marimba.yarn.mf.C7' -> (96, 96)"""
     tail = stem.split(".")[-1]
     m = re.match(r"^([A-G][b#]?\d)([A-G][b#]?\d)?$", tail)
     if not m:
@@ -90,7 +81,7 @@ def parse_iowa_scale(stem: str) -> tuple[int, int] | None:
     return lo, hi
 
 
-# ---------------------------------------------------------------- audio
+# audio
 
 def _trim_to_attack(x: np.ndarray, sr: int = SR, max_sec: float = MAX_SAMPLE_SEC,
                     pre_ms: float = 3.0) -> np.ndarray | None:
@@ -120,8 +111,7 @@ def _load_mono(path: Path, sr: int = SR) -> np.ndarray:
 
 
 def _segment_scale(x: np.ndarray, n_notes: int, sr: int = SR) -> list[np.ndarray] | None:
-    """Split a 'C2 .. B2' scale file into its notes using onsets.
-    Returns None unless exactly n_notes attacks are found."""
+    """Split a 'C2 .. B2' scale file into its notes using onsets."""
     hop = 512
     oenv = librosa.onset.onset_strength(y=x, sr=sr, hop_length=hop)
     frames = librosa.onset.onset_detect(
@@ -148,7 +138,7 @@ def _segment_scale(x: np.ndarray, n_notes: int, sr: int = SR) -> list[np.ndarray
     return segs
 
 
-# ---------------------------------------------------------------- bank
+# bank
 
 def _collect_raw(verbose: bool) -> list[Sample]:
     out = []
@@ -236,12 +226,7 @@ def by_midi(bank: list[Sample]) -> dict[int, list[Sample]]:
 
 def split_bank(bank: list[Sample], seed: int = 42,
                n_val: int = 1, n_test: int = 1) -> dict[str, list[Sample]]:
-    """
-    Recording-level split.  For every pitch, whole recordings go to exactly
-    one of train / val / test, so no window of a test recording is ever
-    seen in training.  Each split keeps at least one recording per pitch
-    whenever there are ≥3 recordings of it.
-    """
+    """Recording-level split."""
     rng = np.random.default_rng(seed)
     splits: dict[str, list[Sample]] = {"train": [], "val": [], "test": []}
     for midi, samples in sorted(by_midi(bank).items()):
@@ -263,8 +248,7 @@ def split_bank(bank: list[Sample], seed: int = 42,
 
 
 def pitch_sanity_report(bank: list[Sample]) -> None:
-    """Warn when a sample's strongest CQT bin disagrees with its label
-    (catches misnamed files)."""
+    """Warn when a sample's strongest CQT bin disagrees with its label (catches misnamed files)."""
     from preprocessing import cqt  # local import: preprocessing prints a lot
     import contextlib, io
     bad = 0

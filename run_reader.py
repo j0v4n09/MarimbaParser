@@ -1,24 +1,11 @@
-"""
-Pitch reader for fast single-note runs that learns the instrument as it goes.
-
-A marimba bar is loud at its fundamental and again two octaves up, and on a
-low bar through a phone mic the partials can bury the fundamental entirely.
-How loud each partial is depends on the marimba, the mallets and the room, so
-one fixed rule reads some recordings an octave or two high.
-
-This reader starts from an average overtone shape measured on single-bar
-recordings (data/overtone_shape.npy), reads the run, re-measures the shape from
-the notes it just read, and repeats. The best path through the run is found
-with dynamic programming, with a small cost for very wide leaps and for
-striking the same bar twice in a row.
-"""
+"""Pitch reader for fast single-note runs that learns the instrument as it goes."""
 import os
 import numpy as np
 
 LO, HI = 41, 96
 N_NOTES = HI - LO + 1
 BINS = np.arange(LO, 121)
-FIRST, LAST = -1, 42          # semitones around the note covered by a shape
+FIRST, LAST = -1, 42  # semitones around the note covered by a shape
 N_FFT = 16384
 SHAPE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "overtone_shape.npy")
 
@@ -65,7 +52,7 @@ def _read(features, shapes, prior, leap_cost=.1):
             if 0 <= n + d < len(BINS):
                 full[n + d] = shapes[n, d - FIRST]
         fit[:, n] = features @ (full / (np.linalg.norm(full) + 1e-9))
-        if shapes[n, -FIRST] > .25:   # this bar should show its fundamental
+        if shapes[n, -FIRST] > .25:  # this bar should show its fundamental
             fit[:, n] -= np.maximum(0, .15 - features[:, n])
     fit = fit + prior
     notes = np.arange(N_NOTES)
@@ -99,7 +86,7 @@ def read_run(audio, sr, onsets, rounds=10):
             for d in range(FIRST, LAST + 1):
                 if 0 <= n + d < len(BINS):
                     total[n, d - FIRST] += row[n + d]
-        if i >= 2:   # lean slightly toward notes this piece keeps using
+        if i >= 2:  # lean slightly toward notes this piece keeps using
             by_class = np.bincount(pitch_class, weights=count, minlength=12)
             use = (.5 * (count + 1) / (count.sum() + N_NOTES)
                    + .5 * (by_class[pitch_class] + 1) / (count.sum() + 12) / (N_NOTES / 12))

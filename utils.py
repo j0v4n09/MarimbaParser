@@ -1,7 +1,7 @@
 """Shared constants and helpers."""
 
 MIDI_OFFSET = 41  # F2
-N_CLASSES = 56    # F2–C7
+N_CLASSES = 56  # F2-C7
 SR = 48000
 HOP_LENGTH = 512
 

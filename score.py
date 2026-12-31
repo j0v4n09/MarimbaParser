@@ -1,14 +1,4 @@
-"""
-Sheet-music export via music21.
-
-Converts quantized rhythm events (from quantize.quantize_events_with_tuplets)
-into a music21 score with a pitched marimba part and an unpitched drumline
-part, then writes MusicXML (opens in MuseScore / Flat / Noteflight) and MIDI.
-
-Usage:
-    from score import build_score, export_score
-    paths = export_score(result['quantized'], result['tempo'], 'out/score')
-"""
+"""Sheet-music export via music21."""
 
 from __future__ import annotations
 
@@ -69,9 +59,7 @@ def _marimba_part(events, tempo):
 
     grouped = _group_simultaneous(events)
     for idx, (offset, group) in enumerate(grouped):
-        # Write the attack grid, not the ringing sustain. A straight 16th
-        # exercise otherwise engraves as mixed eighths and dotted values
-        # because the bars keep sounding after the mallet leaves.
+        # Write the attack grid, not the ringing sustain.
         if idx + 1 < len(grouped):
             gap = grouped[idx + 1][0] - offset
         else:
@@ -113,17 +101,13 @@ def _drumline_part(events, instrument=None, part_name='Drumline', display=None):
 
     grouped = _group_simultaneous(voice_events)
     for idx, (offset, group) in enumerate(grouped):
-        # Write the gap to the next stroke on this staff. A click or a check
-        # pattern hit then reads as a quarter, while a run of sixteenths stays
-        # a sixteenth.
+        # Write the gap to the next stroke on this staff.
         if idx + 1 < len(grouped):
             gap = grouped[idx + 1][0] - offset
         else:
             gap = min(_slot_ql(ev) for ev in group)
         slot = min(_slot_ql(ev) for ev in group)
-        # Drum notes are attacks. A close next hit sets the value. A longer
-        # gap writes a quarter on the beat, or the grid slot off the beat,
-        # so a click does not tie into the next bar.
+        # Drum notes are attacks.
         if gap <= 0:
             dur = slot
         elif gap <= Fraction(1):
@@ -209,13 +193,7 @@ def _tuplet_key(n):
 
 
 def _repair_tuplet_brackets(score):
-    """
-    Put one bracket on each run of the same tuplet.
-
-    An incomplete triplet can make the writer close the next quintuplet on
-    its first note. Marking the start and stop of each run keeps a 5:2
-    readable as five notes.
-    """
+    """Put one bracket on each run of the same tuplet."""
     for part in score.parts:
         for measure in part.getElementsByClass(m21.stream.Measure):
             notes = list(measure.notes)
@@ -243,11 +221,7 @@ def _repair_tuplet_brackets(score):
 
 
 def export_score(quantized, tempo, out_base, title='Transcription'):
-    """
-    Write MusicXML (+ MIDI when possible). Returns dict of written paths.
-
-    `out_base` is a path without extension, e.g. 'uploads/score_ab12'.
-    """
+    """Write MusicXML (+ MIDI when possible)."""
     os.makedirs(os.path.dirname(out_base) or '.', exist_ok=True)
     score = build_score(quantized, tempo, title=title)
 

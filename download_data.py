@@ -1,14 +1,6 @@
 """
 Download free marimba sample sets for training.
 
-University of Iowa Musical Instrument Samples (free, no restrictions):
-  https://theremin.music.uiowa.edu/mis.html
-
-  2014 set — one file per note, ff dynamic, three mallet types
-  2013 set — one file per chromatic octave (C..B), pp / mf / ff;
-             split into notes by onset in samples.py
-
-Run:
     .venv/bin/python download_data.py
 """
 

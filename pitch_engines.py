@@ -1,10 +1,4 @@
-"""
-Pitch readout for the transcription pipeline.
-
-Each marimba attack is named by the bar whose energy rose on that stroke.
-The CNN-GRU model fills an attack only when that rise is too weak to name
-and the same bar also rose in the spectrum.
-"""
+"""Pitch readout for the transcription pipeline."""
 
 from __future__ import annotations
 
@@ -59,8 +53,7 @@ def recover_missed_onsets(C: np.ndarray, onsets, sr: int = SR) -> np.ndarray:
     extra = []
     for start, end in zip(times, times[1:]):
         gap = end - start
-        # Only fill a single skipped step. A wider gap is a rest, and an
-        # off-grid insert pulls the quantizer onto 32nds.
+        # Only fill a single skipped step.
         if gap < 1.7 * median or gap > 2.6 * median:
             continue
         mid = (start + end) / 2
@@ -78,7 +71,7 @@ def recover_missed_onsets(C: np.ndarray, onsets, sr: int = SR) -> np.ndarray:
 def _low_band_dominates(C: np.ndarray, t: float, sr: int = SR) -> bool:
     """True when the attack is mostly low rumble rather than a marimba bar."""
     post = _band(C, t, 0.010, 0.070, sr)
-    # MIDI 50 is about D3. A real low bar still has a partial an octave up.
+    # MIDI 50 is about D3.
     low = float(post[: max(0, 50 - 41)].sum())
     high = float(post[max(0, 57 - 41):].sum())
     return low > 1.6 * high and low > 0.8
@@ -122,8 +115,8 @@ def _struck_bars(track: dict) -> list:
             continue
         use = midi
         lower = midi - 24
-        # The bright peak two octaves up is the partial of the struck bar
-        # when that lower bar's own fundamental rose on this stroke.
+        # The bright peak two octaves up is the partial of the struck bar when that lower
+        # bar's own fundamental rose on this stroke.
         if (
             lower in track
             and track[lower][1] > 0.45
@@ -173,9 +166,8 @@ def pitches_at_attacks(C: np.ndarray, onsets, sr: int = SR, audio: np.ndarray | 
         t = float(raw_t)
         prior_kept = list(previous_kept)
         score, rise = attack_score(C, t, sr)
-        # Soft high bars can rise less than 0.20 and were being dropped,
-        # which punched holes in the 16th-note line. A stick click with no
-        # bar behind it stays below this floor.
+        # Soft high bars can rise less than 0.20 and were being dropped, which punched holes
+        # in the 16th-note line.
         if score.max() < 0.055 or rise < 0.04:
             continue
         ranked = score.copy()
@@ -184,9 +176,8 @@ def pitches_at_attacks(C: np.ndarray, onsets, sr: int = SR, audio: np.ndarray | 
             if ranked.max() < 0.055:
                 continue
         winner = int(np.argmax(ranked))
-        # A noisy hit can light up the low bins while the bar that was
-        # actually struck only barely rises. Stay in the recent register
-        # instead of writing that rumble as the note.
+        # A noisy hit can light up the low bins while the bar that was actually struck only
+        # barely rises.
         if len(recent) >= 4:
             median = float(np.median(recent))
             if median >= 67 and (winner + 41) <= median - 12:
@@ -196,8 +187,8 @@ def pitches_at_attacks(C: np.ndarray, onsets, sr: int = SR, audio: np.ndarray | 
                 if ranked[local] >= 0.05:
                     winner = local
         midi = winner + 41
-        # A sharp that barely beats the natural beside it is usually leakage
-        # from that natural, not a separately tuned bar.
+        # A sharp that barely beats the natural beside it is usually leakage from that
+        # natural, not a separately tuned bar.
         if midi % 12 in (1, 3, 6, 8, 10):
             best_nat = None
             for nb in (winner - 1, winner + 1):
@@ -208,8 +199,7 @@ def pitches_at_attacks(C: np.ndarray, onsets, sr: int = SR, audio: np.ndarray | 
             if best_nat is not None:
                 winner = best_nat
                 midi = winner + 41
-        # The last bar keeps ringing after the stroke. A weak repeat of that
-        # same pitch, well after the prevailing step, is the decay.
+        # The last bar keeps ringing after the stroke.
         if (
             previous is not None
             and midi == previous[1]
@@ -222,9 +212,7 @@ def pitches_at_attacks(C: np.ndarray, onsets, sr: int = SR, audio: np.ndarray | 
         pre = _band(C, t, -0.060, -0.012, sr) if t > 0.07 else np.zeros(C.shape[0])
         rise_bins = np.maximum(post - pre, 0.0)
         winner_rise = float(rise_bins[winner])
-        # A second mallet is kept when that bar rose on this stroke. A fresh
-        # double-stop can be a little quieter than the louder bar, and an
-        # octave pair is two bars rather than one bar's partial.
+        # A second mallet is kept when that bar rose on this stroke.
         for k in np.argsort(ranked)[::-1]:
             k = int(k)
             if k == winner or ranked[k] > ranked[winner]:
@@ -238,8 +226,7 @@ def pitches_at_attacks(C: np.ndarray, onsets, sr: int = SR, audio: np.ndarray | 
                 and rise_bins[k] >= 0.62 * winner_rise
             )
             if abs(k - winner) == 12:
-                # An octave pair is two struck bars. The upper partial of a
-                # single bar barely rises, so a quieter octave can still be real.
+                # An octave pair is two struck bars.
                 fresh = (
                     ranked[k] >= 0.68 * ranked[winner]
                     and pre[k] <= 0.28
@@ -251,8 +238,6 @@ def pitches_at_attacks(C: np.ndarray, onsets, sr: int = SR, audio: np.ndarray | 
             kept.append(k)
             break
         # A repeated pedal often barely rises, because the bar is still loud.
-        # Keep it when a pitch from the last few strokes rises again. One
-        # missed restrike should not drop the pedal for the rest of the phrase.
         if len(kept) < 2 and winner_rise >= 0.40:
             candidates = []
             for midi_prev in list(previous_kept) + list(recent_pedals):
@@ -272,10 +257,8 @@ def pitches_at_attacks(C: np.ndarray, onsets, sr: int = SR, audio: np.ndarray | 
                 ):
                     kept.append(k)
                     break
-        # Once a double-stop is established, the other bar can stay loud
-        # through the next strokes even when its restrike is too soft to
-        # rise. Keep that bar while it is still sounding, and drop it as
-        # soon as it decays.
+        # Once a double-stop is established, the other bar can stay loud through the next
+        # strokes even when its restrike is too soft to rise.
         if len(kept) < 2 and t <= held_until:
             for midi_held, last_post in list(held.items()):
                 k = int(midi_held) - 41
@@ -290,8 +273,7 @@ def pitches_at_attacks(C: np.ndarray, onsets, sr: int = SR, audio: np.ndarray | 
                 ):
                     kept.append(k)
                     break
-        # Only a pitch that already belonged to a double-stop can be carried
-        # forward. A single-note line should not grow chords from nearby notes.
+        # Only a pitch that already belonged to a double-stop can be carried forward.
         previous_kept = [int(k + 41) for k in kept]
         if len(kept) > 1:
             pedals = [int(k + 41) for k in kept if k != winner]
@@ -301,10 +283,7 @@ def pitches_at_attacks(C: np.ndarray, onsets, sr: int = SR, audio: np.ndarray | 
         else:
             held = {}
             held_until = -1.0
-        # Eighth-note writing here is a double stop. The second bar is often
-        # still ringing, so its CQT rise is too small for the gate above.
-        # The fundamental of that bar is the safer witness. Sixteenth runs
-        # stay single notes, and a missing fundamental is treated as a partial.
+        # Eighth-note writing here is a double stop.
         if audio is not None and not sixteenth_piece:
             track = _fundamental_track(audio, sr, t)
             eighth = _eighth_stroke(times, index)
@@ -412,8 +391,8 @@ def pitches_at_attacks(C: np.ndarray, onsets, sr: int = SR, audio: np.ndarray | 
                     ):
                         partner = eighth_pedal
                 if partner is None and recent:
-                    # The other bar can be a semitone away and still be the
-                    # ringing partner, as long as its fundamental is loud.
+                    # The other bar can be a semitone away and still be the ringing partner,
+                    # as long as its fundamental is loud.
                     previous_notes = prior_kept or []
                     for midi_prev in previous_notes:
                         if midi_prev == winner_midi:
@@ -498,11 +477,7 @@ def _fold_partial(midi: int, track: dict) -> int:
 
 
 def _retarget_pitch_events(events, audio, sr, onsets):
-    """
-    Correct a single note when another bar rose more and owns a separate
-    spectral peak. Also drop a quiet extra note on a stroke that is not
-    an eighth-note double stop. Eighth partners stay, including on BlooScales.
-    """
+    """Correct a single note when another bar rose more and owns a separate spectral peak."""
     if audio is None or not events:
         return events
     times = [float(t) for t in onsets]
@@ -534,8 +509,8 @@ def _retarget_pitch_events(events, audio, sr, onsets):
                     continue
                 rise = track.get(midi, (0.0, 0.0))[1]
                 peak, freq = _peak_near(spectrum, freqs, midi)
-                # A partner can rise less than the louder bar and still be
-                # a real second note, as long as it has its own spectral peak.
+                # A partner can rise less than the louder bar and still be a real second
+                # note, as long as it has its own spectral peak.
                 if (
                     peak >= 0.45 * max(winner_peak, 1e-6)
                     and _cents_apart(freq, winner_freq) > 30
@@ -559,9 +534,7 @@ def _retarget_pitch_events(events, audio, sr, onsets):
                 peak, freq = _peak_near(spectrum, freqs, use)
                 expected = 440.0 * 2 ** ((use - 69) / 12.0)
                 written_expected = 440.0 * 2 ** ((midi - 69) / 12.0)
-                # Neighboring bars can pull a peak off center. Keep the
-                # candidate only when its peak is closer to that bar than
-                # to the note already written, and the two peaks are distinct.
+                # Neighboring bars can pull a peak off center.
                 if _cents_apart(freq, expected) > 48:
                     continue
                 if _cents_apart(freq, expected) >= _cents_apart(freq, written_expected):
@@ -570,8 +543,7 @@ def _retarget_pitch_events(events, audio, sr, onsets):
                     continue
                 if peak < 0.75 * written_peak and written_rise >= 1.0:
                     continue
-                # Do not jump an octave or more when the written bar still
-                # has a clear peak. The upper peak is often its partial.
+                # Do not jump an octave or more when the written bar still has a clear peak.
                 if abs(use - midi) >= 12 and written_peak >= 0.40 * peak:
                     continue
                 if best is None or use_rise > best[0]:
@@ -645,14 +617,7 @@ def predict_custom(
     sr: int = SR,
     threshold: float = 0.70,
 ) -> list[dict]:
-    """
-    Onset-first pitch readout.
-
-    The note written for each attack is the pitch whose energy rose at that
-    stroke, including the marimba partial two octaves up. The model fills an
-    attack only when that rise is too weak to name a pitch, and only when
-    the same bar also rose in the spectrum.
-    """
+    """Onset-first pitch readout."""
     from predict import predict_probs, notes_at_onsets
     from instrument import detect_mallet_onsets
 
@@ -666,8 +631,8 @@ def predict_custom(
         for event in notes_at_onsets(probs, perc_onsets, threshold=threshold):
             if any(abs(event['start'] - t) < 0.04 for t in named):
                 continue
-            # Do not let the model name a decay bump or a click that the
-            # attack reader already rejected as unpitched.
+            # Do not let the model name a decay bump or a click that the attack reader
+            # already rejected as unpitched.
             _score, rise = attack_score(spectrum, event['start'], sr)
             if rise < 0.08 or _score.max() < 0.08:
                 continue
@@ -686,9 +651,8 @@ def predict_custom(
 
 def _reread_fast_run(events, audio, sr, onsets):
     """
-    On a fast single-note run, check the rules above against a reader that
-    learns this marimba's overtones from the take. When the two mostly agree
-    the rules stand. When they do not, the rules have locked onto partials.
+    On a fast single-note run, check the rules above against a reader that learns this
+    marimba's overtones from the take.
     """
     from run_reader import read_run
 
@@ -699,7 +663,7 @@ def _reread_fast_run(events, audio, sr, onsets):
     pitched = [e for e in events if e.get('midi') is not None]
     starts = np.array([e['start'] for e in pitched])
     if len(starts) and np.mean([np.sum(np.abs(starts - t) < 0.03) >= 2 for t in onsets]) > 0.1:
-        return events   # double stops: not a single-note run
+        return events  # double stops: not a single-note run
 
     notes, fits = read_run(audio, sr, onsets)
     same = [any(abs(e['start'] - t) < 0.03 and int(e['midi']) == n for e in pitched)
@@ -712,16 +676,7 @@ def _reread_fast_run(events, audio, sr, onsets):
 
 
 def clean_pitch_events(events, chord_window=0.04):
-    """
-    Drop the pitch mistakes that survive a high threshold on real marimba takes:
-
-    - a weaker copy an octave (or two) below a note struck at the same time
-    - an isolated low note far under the surrounding register, with no
-      neighbour near its own pitch
-
-    Real octave writing is kept when the quieter bar is still close to
-    the louder one. A weak octave under a louder note is dropped.
-    """
+    """Drop the pitch mistakes that survive a high threshold on real marimba takes:"""
     if not events:
         return events
 
@@ -771,8 +726,7 @@ def clean_pitch_events(events, chord_window=0.04):
                     if midi < 52:
                         drop.add(midi)
                 elif interval == 12 and low_peak >= 0.62 * high_peak:
-                    # Both bars of an octave double-stop stay. A weak octave
-                    # under a louder note is still the partial or a ghost.
+                    # Both bars of an octave double-stop stay.
                     continue
                 elif low_peak < high_peak:
                     drop.add(midi)
@@ -792,8 +746,8 @@ def clean_pitch_events(events, chord_window=0.04):
         window = kept[max(0, i - 6):i] + kept[i + 1:i + 7]
         if midi < 52 and window:
             median = float(np.median([n['midi'] for n in window]))
-            # Nearby low ghosts otherwise protect each other from an
-            # isolation check, so judge only against the local register.
+            # Nearby low ghosts otherwise protect each other from an isolation check, so
+            # judge only against the local register.
             if median - midi >= 16:
                 continue
         filtered.append(e)

@@ -1,12 +1,4 @@
-"""
-Train the drumline onset classifier.
-
-    ~/.venvs/marimba-train/bin/python train_drums.py
-
-Writes data/processed/drum_model.npz (mean/std + softmax weights).
-Uses real marimba recordings when the sample bank is cached, plus
-synthetic bass / snare / quads / marimba hits.
-"""
+"""Train the drumline onset classifier."""
 
 from __future__ import annotations
 

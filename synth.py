@@ -1,16 +1,4 @@
-"""
-Synthetic marimba passages rendered from the sample bank.
-
-A passage is a few bars of music at a random tempo: sixteenth runs,
-eighths, triplets, chords, repeated notes, rolls and rests, with per-note
-dynamics and ±10 ms timing jitter.  Notes are overlap-added in the
-waveform domain (so ringing bars genuinely overlap, like in a recording),
-then the mix gets gain, noise, a little reverb and an EQ tilt.
-
-Labels are *onset windows*: class k is active for frames inside
-[onset, onset + LABEL_WIN] of every strike of pitch k.  The window stays
-short so a sixteenth-note attack is not still labeled as the previous bar.
-"""
+"""Synthetic marimba passages rendered from the sample bank."""
 
 from __future__ import annotations
 
@@ -23,28 +11,27 @@ from samples import MIDI_HI, MIDI_LO, SR, Sample
 
 HOP = 512
 N_CLASSES = MIDI_HI - MIDI_LO + 1
-LABEL_WIN = 0.07        # seconds after the attack a note counts as "struck"
+LABEL_WIN = 0.07  # seconds after the attack a note counts as "struck"
 
 
 @dataclass
 class Note:
-    onset: float      # seconds
+    onset: float  # seconds
     midi: int
     gain: float
 
 
-# ---------------------------------------------------------------- rhythm
+# rhythm
 
 def _rhythm_pattern(rng: np.random.Generator, beats: int) -> list[tuple[float, str]]:
-    """Return (beat_position, kind) pairs for `beats` beats.
-    kind ∈ {'note', 'chord', 'roll'}."""
+    """Return (beat_position, kind) pairs for `beats` beats. kind in {'note', 'chord', 'roll'}."""
     styles = ["16ths", "8ths", "triplets", "quarters", "mixed", "syncopated"]
     p = [0.32, 0.18, 0.14, 0.08, 0.2, 0.08]
     events: list[tuple[float, str]] = []
     b = 0.0
     while b < beats:
         style = rng.choice(styles, p=p)
-        span = int(rng.integers(1, 5))               # bars-worth of beats in this style
+        span = int(rng.integers(1, 5))  # bars-worth of beats in this style
         for beat in range(span):
             base = b + beat
             if base >= beats:
@@ -66,7 +53,7 @@ def _rhythm_pattern(rng: np.random.Generator, beats: int) -> list[tuple[float, s
             for s in subs:
                 r = rng.random()
                 if r < 0.07:
-                    continue                       # rest
+                    continue  # rest
                 kind = "chord" if rng.random() < 0.12 else "note"
                 if style == "quarters" and rng.random() < 0.3:
                     kind = "roll"
@@ -75,11 +62,13 @@ def _rhythm_pattern(rng: np.random.Generator, beats: int) -> list[tuple[float, s
     return events
 
 
-# ---------------------------------------------------------------- melody
+# melody
 
 def _choose_pitches(rng: np.random.Generator, events, available: list[int]) -> list[list[int]]:
-    """Random-walk melody with mostly small steps, occasional leaps,
-    repeated notes, and chords built from the current note."""
+    """
+    Random-walk melody with mostly small steps, occasional leaps, repeated notes, and chords
+    built from the current note.
+    """
     avail = np.array(sorted(available))
     centre = int(rng.choice(avail))
     width = int(rng.integers(12, 25))
@@ -92,7 +81,7 @@ def _choose_pitches(rng: np.random.Generator, events, available: list[int]) -> l
     for _, kind in events:
         r = rng.random()
         if r < 0.2:
-            step = 0                               # repeated note
+            step = 0  # repeated note
         elif r < 0.75:
             step = int(rng.choice([-2, -1, 1, 2]))
         elif r < 0.92:
@@ -119,11 +108,13 @@ def _choose_pitches(rng: np.random.Generator, events, available: list[int]) -> l
     return out
 
 
-# ---------------------------------------------------------------- render
+# render
 
 def _resample_semitones(w: np.ndarray, semis: float) -> np.ndarray:
-    """Speed-change resampling: shifts pitch by `semis` semitones (and shortens
-    or lengthens the decay accordingly — fine for ±2 st on a marimba)."""
+    """
+    Speed-change resampling: shifts pitch by `semis` semitones (and shortens or lengthens
+    the decay accordingly, fine for ±2 st on a marimba).
+    """
     if semis == 0:
         return w
     ratio = 2 ** (semis / 12)
@@ -132,18 +123,12 @@ def _resample_semitones(w: np.ndarray, semis: float) -> np.ndarray:
     return np.interp(idx, np.arange(len(w)), w).astype(np.float32)
 
 
-NEIGHBOUR_P = 0.5          # chance a note borrows a neighbouring pitch's recording
-NEIGHBOUR_RANGE = 2        # ... from up to this many semitones away
+NEIGHBOUR_P = 0.5  # chance a note borrows a neighbouring pitch's recording
+NEIGHBOUR_RANGE = 2  # ... from up to this many semitones away
 
 
 def _pick_sample(rng, bank_by_midi: dict[int, list[Sample]], midi: int) -> np.ndarray:
-    """A waveform for `midi`.
-
-    Timbre augmentation: with probability NEIGHBOUR_P the note is rendered
-    from a recording of a nearby pitch, resampled to the target.  With only
-    ~15 recordings per bar the model otherwise memorises each take; borrowing
-    neighbours multiplies the distinct voices per pitch by ~5×.
-    """
+    """A waveform for `midi`."""
     have = np.array(sorted(bank_by_midi))
     src = midi
     if midi not in bank_by_midi or rng.random() < NEIGHBOUR_P:
@@ -236,16 +221,16 @@ def render_passage(
     dyn_a, dyn_b = rng.uniform(-9, 0, size=2)
 
     for (bpos, kind), chord in zip(events, pitches):
-        t = bpos * beat + rng.uniform(0.02, 0.12)          # lead-in
+        t = bpos * beat + rng.uniform(0.02, 0.12)  # lead-in
         if t > duration - 0.05:
             break
         strikes = [t]
         if kind == "roll":
-            rate = float(rng.uniform(10, 18))                # strikes / s
+            rate = float(rng.uniform(10, 18))  # strikes / s
             n = int(rng.uniform(0.3, 0.9) * beat * rate)
             strikes = [t + i / rate for i in range(max(2, n))]
         for ts in strikes:
-            ts_h = ts + rng.normal(0, 0.006)                  # humanize ±~10 ms
+            ts_h = ts + rng.normal(0, 0.006)  # humanize ±~10 ms
             ts_h = max(0.0, ts_h)
             frac = ts_h / duration
             dyn_db = dyn_a + (dyn_b - dyn_a) * frac + rng.uniform(-6, 0)

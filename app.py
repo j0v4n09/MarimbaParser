@@ -1,9 +1,7 @@
 """
-MarimbaParser web UI — FastAPI backend.
+MarimbaParser web UI, FastAPI backend.
 
-Run:
     .venv/bin/python app.py
-    # → http://127.0.0.1:7860
 """
 
 from __future__ import annotations
@@ -31,8 +29,6 @@ app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
 _model = None
 
-# which pitch model the "custom" engine uses; override with e.g.
-#   MARIMBA_MODEL=best_model_v3.keras .venv/bin/uvicorn app:app
 DEFAULT_MODEL = os.environ.get("MARIMBA_MODEL", "best_model_v4.keras")
 
 

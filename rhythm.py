@@ -1,16 +1,4 @@
-"""
-Rhythm detection pipeline.
-
-Combines:
-  1. Onset collection (pitch events and/or percussion onsets)
-  2. Instrument classification (marimba / snare / bass / quads)
-  3. Tempo + beat tracking
-  4. Tuplet / ratio quantization (9-lets, 4:3, 5:3, …)
-
-Usage:
-    from rhythm import analyze_rhythm
-    result = analyze_rhythm('audio/clip.m4a', pitch_events=events)
-"""
+"""Rhythm detection pipeline."""
 
 from __future__ import annotations
 
@@ -41,21 +29,13 @@ from quantize import (
 
 def snap_to_flux_onsets(pitch_events, perc_onsets, back_window=None,
                         fwd_window=0.03):
-    """
-    Align pitch-event starts to spectral-flux onsets.
-
-    The pitch model's onset times LAG the physical attack (frame smoothing +
-    threshold crossing happen after it) by a variable 20-90 ms, while flux
-    onsets are sharp. So snapping is asymmetric: look backward generously,
-    forward barely at all. Two timing bases in one onset list otherwise read
-    as ghost subdivisions.
-    """
+    """Align pitch-event starts to spectral-flux onsets."""
     if len(perc_onsets) == 0:
         return pitch_events
     perc = np.sort(np.asarray(perc_onsets, dtype=float))
     if back_window is None:
-        # stay under the typical real note spacing so we never grab the
-        # previous note's attack
+        # stay under the typical real note spacing so we never grab the previous note's
+        # attack
         med_ioi = float(np.median(np.diff(perc))) if len(perc) > 1 else 0.12
         back_window = min(0.09, 0.8 * med_ioi)
 
@@ -71,7 +51,7 @@ def snap_to_flux_onsets(pitch_events, perc_onsets, back_window=None,
         for j in (i - 1, i):
             if not (0 <= j < len(perc)):
                 continue
-            delta = e['start'] - perc[j]   # >0 → flux onset is earlier
+            delta = e['start'] - perc[j]  # >0 -> flux onset is earlier
             if -fwd_window <= delta <= back_window:
                 if best is None or abs(delta) < abs(e['start'] - best):
                     best = float(perc[j])
@@ -84,11 +64,8 @@ def snap_to_flux_onsets(pitch_events, perc_onsets, back_window=None,
 
 def split_restrikes(pitch_events, perc_onsets, min_gap=0.07):
     """
-    Fast repeated same-pitch strokes show up in the pitch model as ONE long
-    activation, but the percussion onset detector catches each attack.
-    Split pitch events at interior percussion onsets → repeated notes.
-
-    Returns (split_events, leftover_perc_onsets).
+    Fast repeated same-pitch strokes show up in the pitch model as ONE long activation, but
+    the percussion onset detector catches each attack.
     """
     events = []
     for ev in pitch_events:
@@ -103,10 +80,10 @@ def split_restrikes(pitch_events, perc_onsets, min_gap=0.07):
     leftover = []
     for t in perc_onsets:
         t = float(t)
-        # near an existing attack → same stroke, nothing to do
+        # near an existing attack -> same stroke, nothing to do
         if any(abs(t - e['start']) < min_gap for e in events):
             continue
-        # inside a ringing note → restrike: split the note at t
+        # inside a ringing note -> restrike: split the note at t
         hosts = [
             e for e in events
             if e['start'] + min_gap <= t < e['end'] - 0.01
@@ -125,15 +102,7 @@ def split_restrikes(pitch_events, perc_onsets, min_gap=0.07):
 
 
 def dedupe_and_cluster(events, chord_window=0.04, same_pitch_window=0.07):
-    """
-    Clean the assembled onset stream before quantization:
-
-    - same pitch re-appearing within `same_pitch_window` is detector jitter,
-      not a playable restrike → keep one event
-    - different pitches within `chord_window` are a chord smeared by mallet
-      timing → align them to one onset time, so the quantizer isn't forced
-      onto a 32nd grid just to give each its own slot
-    """
+    """Clean the assembled onset stream before quantization:"""
     if not events:
         return events
     events = sorted((dict(e) for e in events), key=lambda e: e['start'])
@@ -177,9 +146,8 @@ def dedupe_and_cluster(events, chord_window=0.04, same_pitch_window=0.07):
 
 def drop_subdivision_ghosts(events, perc_onsets, near=0.035):
     """
-    Drop a pitch event that missed every flux onset when it lands inside
-    a step the onset detector already marked. Keep it when it fills a
-    hole of about one prevailing step, so a missed soft attack survives.
+    Drop a pitch event that missed every flux onset when it lands inside a step the onset
+    detector already marked.
     """
     if not events or len(perc_onsets) < 4:
         return events
@@ -201,10 +169,7 @@ def drop_subdivision_ghosts(events, perc_onsets, near=0.035):
 
 
 def merge_onsets(pitch_events, perc_onsets, min_gap=0.03):
-    """
-    Union pitch-model onsets with percussion onsets.
-    Pitch events win when two hits fall within `min_gap` (keep MIDI).
-    """
+    """Union pitch-model onsets with percussion onsets."""
     merged = []
 
     pitch_list = []
@@ -235,9 +200,8 @@ def merge_onsets(pitch_events, perc_onsets, min_gap=0.03):
 
 def snap_even_sixteenths(quantized, tempo, beat_times):
     """
-    Put an even sixteenth take back on the sixteenth grid without dropping
-    notes that landed a little off the slot. Only a second hit within 30 ms
-    is treated as the same stroke.
+    Put an even sixteenth take back on the sixteenth grid without dropping notes that landed
+    a little off the slot.
     """
     if tempo is None or tempo <= 0 or beat_times is None or len(beat_times) == 0:
         return quantized
@@ -250,8 +214,7 @@ def snap_even_sixteenths(quantized, tempo, beat_times):
         item = dict(event)
         raw = float(item['raw_start'])
         slot = int(round((raw - phase) / step))
-        # A loose sixteenth can round onto the previous slot. Move it forward
-        # when that slot already holds a different stroke.
+        # A loose sixteenth can round onto the previous slot.
         if slot in occupied and abs(raw - occupied[slot]) > 0.03:
             for candidate in (slot + 1, slot - 1, slot + 2):
                 if candidate not in occupied or abs(raw - occupied[candidate]) <= 0.03:
@@ -288,13 +251,7 @@ def snap_even_sixteenths(quantized, tempo, beat_times):
 
 
 def follow_even_run(quantized, tempo):
-    """
-    Count a steady sixteenth run stroke by stroke instead of against one fixed
-    grid. A player drifts by a few BPM, and on a fixed grid that drift turns
-    into rests that were never played.
-
-    Returns (quantized, tempo), unchanged unless the take is one steady run.
-    """
+    """Count a steady sixteenth run stroke by stroke instead of against one fixed grid."""
     unchanged = (quantized, tempo)
     if not quantized or not tempo or tempo <= 0:
         return unchanged
@@ -307,24 +264,24 @@ def follow_even_run(quantized, tempo):
     gaps = np.diff(times)
     typical = float(np.median(gaps))
     if not 0.8 <= typical / (15.0 / float(tempo)) <= 1.25:
-        return unchanged   # the strokes are not sixteenths at this tempo
+        return unchanged  # the strokes are not sixteenths at this tempo
     overall = float(np.mean(gaps[np.abs(gaps - typical) <= 0.35 * typical]))
     steps, pace = [0], overall
     for i, gap in enumerate(gaps):
         near = gaps[max(0, i - 6):i + 7]
         near = near[np.abs(near - typical) <= 0.35 * typical]
         if len(near) >= 4:
-            pace = float(np.mean(near))   # onset times are coarse, a median jumps
-        # a long rest is measured against the whole take, where a small error
-        # in the local pace cannot add up to an extra sixteenth
+            pace = float(np.mean(near))  # onset times are coarse, a median jumps
+        # a long rest is measured against the whole take, where a small error in the local
+        # pace cannot add up to an extra sixteenth
         unit = pace if gap < 2.5 * pace else overall
         steps.append(steps[-1] + max(1, int(round(gap / unit))))
     ones = np.diff(steps) == 1
     if np.mean(ones) < 0.88 or np.mean(np.abs(gaps[ones] / typical - 1) <= 0.3) < 0.88:
         return unchanged
 
-    # every slot is equally busy in a run, so the grid's phase is a guess;
-    # start the run on the beat
+    # every slot is equally busy in a run, so the grid's phase is a guess; start the run on
+    # the beat
     played = 15.0 * steps[-1] / (times[-1] - times[0])
     step = 15.0 / played
     out = []
@@ -343,8 +300,8 @@ def follow_even_run(quantized, tempo):
 
 def snap_minority_to_sixteenths(quantized, tempo, beat_times):
     """
-    When nearly every stroke already sits on a 16th grid, a couple of late
-    or doubled hits should not rewrite those beats as 32nds or sextuplets.
+    When nearly every stroke already sits on a 16th grid, a couple of late or doubled hits
+    should not rewrite those beats as 32nds or sextuplets.
     """
     if tempo is None or tempo <= 0 or beat_times is None or len(beat_times) == 0:
         return quantized
@@ -365,8 +322,7 @@ def snap_minority_to_sixteenths(quantized, tempo, beat_times):
             same = next((k for k in kept if k.get('midi') == item.get('midi')), None)
             if same is not None:
                 continue
-            # Two different pitches this close are one chord. A later pitch
-            # on the same 16th is the hit that missed the slot.
+            # Two different pitches this close are one chord.
             if kept and abs(float(item['raw_start']) - float(kept[0]['raw_start'])) > 0.03:
                 continue
             item['snapped'] = grid
@@ -386,13 +342,7 @@ def snap_minority_to_sixteenths(quantized, tempo, beat_times):
 
 
 def snap_drumline_grid(quantized, tempo):
-    """
-    Put a drumline take on a sixteenth grid anchored at the first stroke.
-
-    A beat stays on sixteenths unless one voice really has two attacks inside
-    that beat closer than a sixteenth. Mixed voices a few dozen milliseconds
-    apart should not rewrite the bar as 32nds.
-    """
+    """Put a drumline take on a sixteenth grid anchored at the first stroke."""
     if not quantized or tempo is None or tempo <= 0:
         return quantized
     beat_dur = 60.0 / float(tempo)
@@ -411,9 +361,7 @@ def snap_drumline_grid(quantized, tempo):
                 thirty_beats.add(int(np.floor((a - phase) / beat_dur + 1e-6)))
                 thirty_beats.add(int(np.floor((b - phase) / beat_dur + 1e-6)))
 
-    # The sixteenth snap keeps mixed battery voices from turning a bar into
-    # 32nds. A beat the quantizer already heard as a tuplet stays on that
-    # tuplet grid, otherwise a quintuplet or triplet lands on a sixteenth.
+    # The sixteenth snap keeps mixed battery voices from turning a bar into 32nds.
     tuplet_divs = {}
     for event in quantized:
         n_divs = int(event.get('n_divs') or 0)
@@ -422,9 +370,7 @@ def snap_drumline_grid(quantized, tempo):
             beat_index = int(np.floor((raw - phase) / beat_dur + 1e-6))
             tuplet_divs[beat_index] = max(tuplet_divs.get(beat_index, 0), n_divs)
 
-    # A ratio such as 5:2 is five notes in two beats. Snapping that span to
-    # sixteenths turns it back into ordinary notes. 4:3 is the same spacing
-    # as dotted eighths, so that ratio stays on the straight grid.
+    # A ratio such as 5:2 is five notes in two beats.
     straight_steps = (2.0, 1.5, 1.0, 0.75, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125)
     ratio_groups = {}
     for event in quantized:
@@ -530,14 +476,7 @@ def analyze_rhythm(
     audio=None,
     sr: int = SR,
 ):
-    """
-    Run the full rhythm pipeline on an audio file (or preloaded array).
-
-    instrument_mode:
-      'marimba'  — pitch only, bias classifier to marimba
-      'drumline' — percussion onsets only (snare / bass / quads)
-      'auto'     — merge pitch events + percussion onsets
-    """
+    """Run the full rhythm pipeline on an audio file (or preloaded array)."""
     if audio is None:
         if not wav_path:
             raise ValueError("Provide wav_path or audio")
@@ -588,8 +527,8 @@ def analyze_rhythm(
         if pitch_events:
             raw = merge_onsets(pitch_events, perc_onsets)
     else:
-        # one timing base: align pitch-event starts to sharp flux onsets,
-        # then treat onsets inside ringing notes as restrikes of that pitch
+        # one timing base: align pitch-event starts to sharp flux onsets, then treat onsets
+        # inside ringing notes as restrikes of that pitch
         aligned = snap_to_flux_onsets(pitch_events, perc_onsets)
         raw, leftover = split_restrikes(aligned, perc_onsets)
         if instrument_mode == 'auto':
@@ -631,9 +570,7 @@ def analyze_rhythm(
                 1 for ev in annotated
                 if strong_drum_evidence(audio, sr, float(ev['start']), bands)
             )
-            # A marimba take can throw a few drum-like attacks. A battery
-            # recording lights this test on most strokes, even when the pitch
-            # model invents notes for the drum heads.
+            # A marimba take can throw a few drum-like attacks.
             drum_take = strong / len(annotated) >= 0.35
         if drum_take:
             voiced = []
@@ -648,9 +585,9 @@ def analyze_rhythm(
                     voiced.append(item)
             annotated = voiced
 
-    # joint tempo + phase estimation, then tuplet-aware quantization;
-    # the grid is fitted against sharp flux onsets when available — they
-    # carry much cleaner timing than pitch-model event starts
+    # joint tempo + phase estimation, then tuplet-aware quantization; the grid is fitted
+    # against sharp flux onsets when available, they carry much cleaner timing than pitch-
+    # model event starts
     quantized, detected_tempo, beat_times = quantize_events_with_tuplets(
         annotated, audio, sr, tempo=tempo,
         grid_onsets=perc_onsets if len(perc_onsets) else None,
@@ -663,9 +600,8 @@ def analyze_rhythm(
         gaps = np.diff(np.sort(np.asarray(perc_onsets, dtype=float)))
         step = 60.0 / float(detected_tempo) / 4.0
         if len(gaps) and step > 0:
-            # Median alone is not enough: a mixed eighth-and-sixteenth take
-            # can still have a median near the sixteenth step. Require most
-            # gaps to sit on that step before rewriting the grid.
+            # Median alone is not enough: a mixed eighth-and-sixteenth take can still have a
+            # median near the sixteenth step.
             near = float(np.mean(np.abs(gaps - step) <= 0.18 * step))
             short = float(np.mean(gaps < 0.70 * step))
             even_sixteenths = near >= 0.80 and short < 0.08
