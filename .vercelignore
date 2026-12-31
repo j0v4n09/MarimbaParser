@@ -1,0 +1,16 @@
+*.keras
+requirements.txt
+docs
+web
+data/raw
+eval*.json
+train*.py
+dataset.py
+samples.py
+synth.py
+drum_synth.py
+download_data.py
+evaluate.py
+verify.py
+main.py
+model.py

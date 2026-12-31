@@ -1,0 +1,22 @@
+# Dependencies for the hosted demo only. To run or train locally, use requirements.txt.
+[project]
+name = "marimbaparser-demo"
+version = "1.0.0"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "fastapi>=0.115.0",
+  "python-multipart>=0.0.12",
+  "librosa>=0.11.0,<0.12",
+  "music21>=9.0.0",
+  "verovio>=4.0.0",
+  "av>=13.0.0",
+]
+
+[tool.uv]
+package = false
+# Large packages the demo never uses. hosting/numba covers the few loops librosa compiles.
+override-dependencies = [
+  "numba ; sys_platform == 'never'",
+  "scikit-learn ; sys_platform == 'never'",
+  "matplotlib ; sys_platform == 'never'",
+]

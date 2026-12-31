@@ -35,6 +35,10 @@ npm install
 npm run build
 ```
 
+## Hosted demo
+
+The hosted copy uses the same trained weights through `pitch_model.py`, which runs the network in NumPy because TensorFlow is too large for the host. `pyproject.toml` and `hosting/` are only for that copy. Uploads there are limited to 4.5 MB.
+
 The default pitch weights are `best_model_v4.keras`. Override with `MARIMBA_MODEL`.
 
 ## Fast runs

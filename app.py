@@ -6,8 +6,10 @@ MarimbaParser web UI, FastAPI backend.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+import sys
 import tempfile
 import traceback
 from pathlib import Path
@@ -17,11 +19,16 @@ from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
+ROOT = Path(__file__).resolve().parent
+HOSTED = bool(os.environ.get("VERCEL"))
+if HOSTED:
+    sys.path.insert(0, str(ROOT / "hosting"))
+
 from utils import SR
 
-ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
-UPLOADS = ROOT / "uploads"
+# The hosted copy can only write to the temp folder.
+UPLOADS = Path(tempfile.gettempdir()) / "marimba" if HOSTED else ROOT / "uploads"
 UPLOADS.mkdir(exist_ok=True)
 
 app = FastAPI(title="MarimbaParser")
@@ -29,11 +36,20 @@ app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
 _model = None
 
+SCORE_TYPES = {
+    ".musicxml": "application/vnd.recordare.musicxml+xml",
+    ".mid": "audio/midi",
+    ".svg": "image/svg+xml",
+}
+
 DEFAULT_MODEL = os.environ.get("MARIMBA_MODEL", "best_model_v4.keras")
 
 
 def get_model(model_path: str = None):
     global _model
+    if _model is None and HOSTED:
+        from pitch_model import PitchModel
+        _model = PitchModel(ROOT / "pitch_model.npz")
     if _model is None:
         import tensorflow as tf
         path = ROOT / (model_path or DEFAULT_MODEL)
@@ -42,6 +58,29 @@ def get_model(model_path: str = None):
             raise FileNotFoundError(f"Model not found: {path}")
         _model = tf.keras.models.load_model(str(path))
     return _model
+
+
+def to_wav(path):
+    """Decode a phone recording to WAV without needing ffmpeg installed."""
+    import av
+    import soundfile as sf
+
+    with av.open(path) as source:
+        stream = source.streams.audio[0]
+        rate = stream.rate
+        convert = av.AudioResampler(format="fltp", layout=stream.layout, rate=rate)
+        parts = [part.to_ndarray() for frame in source.decode(stream) for part in convert.resample(frame)]
+    wav = str(Path(path).with_suffix(".decoded.wav"))
+    sf.write(wav, np.concatenate(parts, axis=1).T, rate, subtype="FLOAT")
+    return wav
+
+
+def score_link(path):
+    """The hosted copy sends the score back with the reply, because it keeps no files."""
+    path = Path(path)
+    if not HOSTED:
+        return f"/api/score/{path.name}"
+    return f"data:{SCORE_TYPES[path.suffix]};base64,{base64.b64encode(path.read_bytes()).decode()}"
 
 
 def _json_safe(obj):
@@ -128,6 +167,10 @@ async def analyze(
         import librosa
         from rhythm import analyze_rhythm
 
+        if HOSTED:
+            decoded = to_wav(tmp_path)
+            Path(tmp_path).unlink(missing_ok=True)
+            tmp_path = decoded
         y, sr = librosa.load(tmp_path, sr=SR)
         duration = float(len(y) / sr)
 
@@ -165,10 +208,10 @@ async def analyze(
                 for kind, p in paths.items():
                     if kind == "svg_pages":
                         score_urls["svg_pages"] = [
-                            f"/api/score/{Path(sp).name}" for sp in p
+                            score_link(sp) for sp in p
                         ]
                     else:
-                        score_urls[kind] = f"/api/score/{Path(p).name}"
+                        score_urls[kind] = score_link(p)
             except Exception:
                 traceback.print_exc()
 
@@ -200,14 +243,9 @@ def download_score(fname: str):
     if not fname.startswith("score_") or "/" in fname or ".." in fname:
         raise HTTPException(404, "not found")
     path = UPLOADS / fname
-    if not path.exists() or path.suffix not in (".musicxml", ".mid", ".svg"):
+    if not path.exists() or path.suffix not in SCORE_TYPES:
         raise HTTPException(404, "not found")
-    media = {
-        ".musicxml": "application/vnd.recordare.musicxml+xml",
-        ".mid": "audio/midi",
-        ".svg": "image/svg+xml",
-    }[path.suffix]
-    return FileResponse(path, media_type=media, filename=fname)
+    return FileResponse(path, media_type=SCORE_TYPES[path.suffix], filename=fname)
 
 
 def main():
